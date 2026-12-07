@@ -1,0 +1,377 @@
+openapi: 3.0.3
+info:
+  title: Retrieve exported candidates
+  version: '202611'
+  description: Retrieve limited candidate profiles for a One Click Export notification by its request ID.
+servers:
+- url: https://api.linkedin.com
+security:
+- bearerAuth: []
+paths:
+  /rest/exportedCandidates:findByRequest:
+    get:
+      operationId: findByRequest
+      summary: Retrieve exported candidates
+      parameters:
+      - name: LinkedIn-Version
+        in: header
+        required: true
+        description: API version in YYYYMM format.
+        schema:
+          type: string
+          enum:
+          - '202611'
+      - name: requestId
+        in: query
+        required: true
+        description: Nonblank export-request ID received with the export notification. Expires 24 hours after the
+          notification is sent.
+        schema:
+          type: string
+          minLength: 1
+          pattern: \S
+      - name: paging.start
+        in: query
+        required: false
+        description: Zero-based record offset. Negative or non-numeric values return 400.
+        schema:
+          type: integer
+          format: uint32
+          minimum: 0
+          maximum: 4294967295
+          default: 0
+      - name: paging.count
+        in: query
+        required: false
+        description: Maximum records to return, up to 100. Omitting it or sending 0 uses the default. Negative or
+          non-numeric values return 400. Each request returns at most one record.
+        schema:
+          type: integer
+          format: uint32
+          minimum: 0
+          maximum: 100
+          default: 1
+      responses:
+        '200':
+          description: Exported candidates. When paging.start is past the last record, values is an empty array.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportedCandidatesResponse'
+              examples:
+                synthetic:
+                  summary: Example response
+                  value:
+                    paging:
+                      start: 0
+                      count: 1
+                      total: 0
+                      cacheKey: ''
+                    values:
+                    - candidate:
+                        member: urn:li:person:example-candidate
+                        firstName: Alex
+                        lastName: Example
+                        profileUrl: https://www.linkedin.com/in/example-member/
+                        currentEmployerNames: []
+                        emailAddresses: []
+                        positions: []
+                        educations: []
+                        skills: []
+                      integrationContext: urn:li:organization:123
+                      referenceEntityId: pipeline-example
+                      referenceEntityType: PIPELINE
+                      requestedAt: '1790000000000'
+                      requester:
+                        member: urn:li:person:example-requester
+                        firstName: Sam
+                        lastName: Example
+                      source: LINKEDIN
+        '400':
+          description: Invalid request. A missing, blank, or invalid requestId; negative or non-numeric paging values;
+            an unrecognized query parameter; or a missing or invalid LinkedIn-Version. Paging and unrecognized-parameter
+            errors return a plain-text body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                missingRequestId:
+                  summary: requestId missing or blank
+                  value:
+                    message: requestId is required
+                    status: '3'
+                invalidRequestId:
+                  summary: requestId invalid
+                  value:
+                    message: Invalid export request id.
+                    status: '3'
+                missingVersion:
+                  summary: LinkedIn-Version missing
+                  value:
+                    status: 400
+                    code: VERSION_MISSING
+                    message: A version must be present. Please specify a version by adding the LinkedIn-Version header.
+            text/plain:
+              schema:
+                type: string
+              examples:
+                invalidPaging:
+                  summary: Negative paging value
+                  value: 'paging.count: invalid value "-1" for type TYPE_UINT32'
+        '401':
+          description: The OAuth access token is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidToken:
+                  summary: Invalid access token
+                  value:
+                    status: 401
+                    serviceErrorCode: 65600
+                    code: INVALID_ACCESS_TOKEN
+                    message: Invalid access token
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    Date:
+      type: object
+      properties:
+        year:
+          type: integer
+          description: Calendar year. Returned as 0 when unknown.
+        month:
+          type: integer
+          description: Calendar month, 1-12. Omitted when unknown.
+        day:
+          type: integer
+          description: Calendar day of the month. Omitted when unknown.
+      description: The year is always present. The month and day are omitted when unknown.
+      required:
+      - year
+    Position:
+      type: object
+      properties:
+        companyName:
+          type: string
+          description: Company name.
+        description:
+          type: string
+          description: Position description.
+        title:
+          type: string
+          description: Job title.
+        startedOn:
+          $ref: '#/components/schemas/Date'
+        endedOn:
+          $ref: '#/components/schemas/Date'
+      description: ''
+    Education:
+      type: object
+      properties:
+        schoolName:
+          type: string
+          description: School name.
+        fieldOfStudy:
+          type: string
+          description: Field of study.
+        degreeName:
+          type: string
+          description: Degree name.
+        startedOn:
+          $ref: '#/components/schemas/Date'
+        endedOn:
+          $ref: '#/components/schemas/Date'
+      description: ''
+    ProfileLocation:
+      type: object
+      properties:
+        locationName:
+          type: string
+          description: Human-readable current profile location.
+        countryCode:
+          type: string
+          description: Two-letter country code.
+      description: ''
+    Requester:
+      type: object
+      properties:
+        member:
+          type: string
+          description: Partner-scoped person URN for the requester.
+        firstName:
+          type: string
+          description: Requester first name.
+        lastName:
+          type: string
+          description: Requester last name.
+      description: ''
+      required:
+      - member
+      - firstName
+      - lastName
+    StubProfile:
+      type: object
+      properties:
+        member:
+          type: string
+          description: Partner-scoped person URN for the exported member.
+        firstName:
+          type: string
+          description: Member first name.
+        lastName:
+          type: string
+          description: Member last name.
+        headline:
+          type: string
+          description: Member headline.
+        currentEmployerNames:
+          type: array
+          items:
+            type: string
+          description: Current employers.
+        location:
+          $ref: '#/components/schemas/ProfileLocation'
+        profileUrl:
+          type: string
+          description: Public profile URL.
+        emailAddresses:
+          type: array
+          items:
+            type: string
+          description: Email addresses manually provided by the recruiter.
+        positions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Position'
+          description: Work experience.
+        educations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Education'
+          description: Education.
+        skills:
+          type: array
+          items:
+            type: string
+          description: Skills.
+        yearsOfExperience:
+          type: integer
+          description: Years of experience. Omitted when not available.
+      description: Optional scalar fields without a value are omitted. Array fields are returned as empty arrays when
+        there are no values.
+      required:
+      - member
+      - firstName
+      - lastName
+      - profileUrl
+      - currentEmployerNames
+      - emailAddresses
+      - positions
+      - educations
+      - skills
+    ExportedCandidate:
+      type: object
+      properties:
+        candidate:
+          $ref: '#/components/schemas/StubProfile'
+        integrationContext:
+          type: string
+          description: Customer organization URN.
+        referenceEntityId:
+          type: string
+          description: External requisition or pipeline identifier.
+        referenceEntityType:
+          type: string
+          description: Kind of referenceEntityId.
+          enum:
+          - REQUISITION
+          - PIPELINE
+        requestedAt:
+          type: string
+          description: Export time in UTC epoch milliseconds, as an unsigned 64-bit integer serialized as a string.
+          pattern: ^0*(?:[0-9]{1,19}|0[0-9]{19}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$
+        requester:
+          $ref: '#/components/schemas/Requester'
+        notes:
+          type: string
+          description: Recruiter notes, when provided.
+        source:
+          type: string
+          description: Nonblank export source, for example LINKEDIN.
+          minLength: 1
+          pattern: \S
+      description: ''
+      required:
+      - candidate
+      - integrationContext
+      - referenceEntityId
+      - referenceEntityType
+      - requestedAt
+      - requester
+      - source
+    Paging:
+      type: object
+      properties:
+        start:
+          type: integer
+          description: Record offset of this page.
+          format: uint32
+          minimum: 0
+          maximum: 4294967295
+        count:
+          type: integer
+          description: Number of records returned in this response.
+          format: uint32
+          minimum: 0
+        total:
+          type: integer
+          description: Returned as 0. Do not use it to determine the number of available records.
+          format: uint32
+          minimum: 0
+        cacheKey:
+          type: string
+          description: Returned as an empty string. Not used for continuation.
+      description: ''
+      required:
+      - start
+      - count
+      - total
+      - cacheKey
+    ExportedCandidatesResponse:
+      type: object
+      properties:
+        values:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExportedCandidate'
+          description: Exported candidates. An empty array when no records remain.
+        paging:
+          $ref: '#/components/schemas/Paging'
+      description: ''
+      required:
+      - values
+      - paging
+    ErrorResponse:
+      type: object
+      properties:
+        status:
+          oneOf:
+          - type: integer
+          - type: string
+          description: HTTP status code, or a string status code for request-validation errors.
+        code:
+          type: string
+          description: Error code, when provided.
+        serviceErrorCode:
+          type: integer
+          description: Service error code, when provided.
+        message:
+          type: string
+          description: Error message.
+      description: ''

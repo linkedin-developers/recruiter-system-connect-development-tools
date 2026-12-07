@@ -1,0 +1,152 @@
+openapi: 3.0.3
+info:
+  title: LinkedIn Talent Solutions APIs
+  version: '202611'
+servers:
+- url: https://api.linkedin.com
+security:
+- bearerAuth: []
+tags:
+- name: conversationEvents
+  description: Read the message and InMail events delivered to a Recruiter seat's mailbox within a time window.
+paths:
+  /rest/conversationEvents:findByCriteria:
+    get:
+      operationId: findByCriteria
+      summary: Returns the message and InMail events delivered to one Recruiter seat's mailbox within a time window, newest delivered first.
+      tags:
+      - conversationEvents
+      description: |-
+        Returns the message and InMail events delivered to one Recruiter seat's mailbox within a time window, newest delivered first. Page through results with `paging.pageToken` until `paging.nextPageToken` is missing or empty. Throttle limits are the same as REST.li: 100,000 requests a day (UTC) and 12 records per member per minute.
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      - name: viewer
+        in: query
+        required: true
+        schema:
+          type: string
+          description: The Recruiter seat whose mailbox is read, as a seat URN (urn:li:seat:{id}). Other URN types are rejected.
+        description: The Recruiter seat whose mailbox is read, as a seat URN (urn:li:seat:{id}). Other URN types are rejected.
+      - name: timeRange.start
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+          default: 0
+        description: The earliest delivery time to include, in milliseconds since the Unix epoch (UTC). Inclusive.
+      - name: timeRange.end
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+        description: The latest delivery time to include, in milliseconds since the Unix epoch (UTC). Inclusive. Defaults to the latest time. Must not be earlier than timeRange.start.
+      - name: paging.pageSize
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 25
+        description: The maximum number of events in one page. 0 is treated as 25, and values above 2000 are reduced to 2000. A page can hold fewer events, or none, while more remain.
+      - name: paging.pageToken
+        in: query
+        required: false
+        schema:
+          type: string
+        description: The nextPageToken from the previous page. Omit for the first page. Opaque, and valid only for the same viewer and timeRange. You can change paging.pageSize between pages.
+      responses:
+        '200':
+          description: One page of events.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindConversationEventsByCriteriaResponse'
+        default:
+          description: The request failed as a whole and returned no events. The body is JSON with status, the HTTP status code, and message. Act on the HTTP status rather than parsing message. In rare cases, such as during a deployment, the body can differ.
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    LinkedInVersion:
+      name: LinkedIn-Version
+      in: header
+      required: true
+      description: The API version. Use 202611.
+      schema:
+        type: string
+        pattern: ^\d{6}(\.\d{2})?$
+        example: '202611'
+  schemas:
+    CursorPaging:
+      type: object
+      description: The cursor for the next page.
+      properties:
+        nextPageToken:
+          type: string
+          description: The token for the next page. Missing or empty when no events remain in the time window.
+    AttributedText:
+      type: object
+      description: Message text.
+      properties:
+        text:
+          type: string
+          description: The text. Missing, not empty, when there is no text.
+    MailContent:
+      type: object
+      description: The subject and body of a message.
+      properties:
+        subject:
+          type: string
+          description: The subject line. Missing when the message has no subject.
+        body:
+          $ref: '#/components/schemas/AttributedText'
+    ConversationEventContent:
+      type: object
+      description: The content of an event.
+      properties:
+        com.linkedin.messaging.events.MailContent:
+          $ref: '#/components/schemas/MailContent'
+    ConversationEvent:
+      type: object
+      description: A message or InMail event in the seat's mailbox. id, author, createdAt, and threadUrn are always returned. recipients and content are returned only when they have a value.
+      required: [id, author, createdAt, threadUrn]
+      properties:
+        id:
+          type: string
+          description: The event ID. It stays the same across pages and calls.
+        author:
+          type: string
+          description: The URN of the participant who sent the event, such as urn:li:person:{id} or urn:li:seat:{id}. Other identity URNs can also appear.
+        recipients:
+          type: array
+          items:
+            type: string
+          description: The URNs of the other participants in the conversation, in the same formats as author.
+        content:
+          $ref: '#/components/schemas/ConversationEventContent'
+        createdAt:
+          type: string
+          format: int64
+          description: The time the message was composed, in milliseconds since the Unix epoch (UTC), as a decimal string. This can differ from the delivery time that timeRange filters on.
+        threadUrn:
+          type: string
+          description: The thread the event belongs to, in the format urn:li:messagingThread:{id}.
+    FindConversationEventsByCriteriaResponse:
+      type: object
+      description: One page of events. The response always contains paging. When a page has no events, values is omitted; the page can still contain a nextPageToken. Continue until nextPageToken is missing or empty.
+      required: [paging]
+      properties:
+        paging:
+          $ref: '#/components/schemas/CursorPaging'
+        values:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConversationEvent'
+          description: The events in this page, newest delivered first. Omitted when the page has no events.

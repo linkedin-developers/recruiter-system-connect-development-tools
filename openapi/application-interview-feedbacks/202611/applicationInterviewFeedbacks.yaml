@@ -1,0 +1,488 @@
+openapi: 3.0.3
+info:
+  title: LinkedIn Talent Solutions APIs
+  version: '202611'
+servers:
+- url: https://api.linkedin.com
+security:
+- oauth2: []
+tags:
+- name: applicationInterviewFeedbacks
+  description: Create, update, or delete application interview feedback in batches.
+paths:
+  /rest/applicationInterviewFeedbacks:batchDelete:
+    post:
+      operationId: batchDeleteApplicationInterviewFeedbacks
+      summary: Delete application interview feedback.
+      tags:
+      - applicationInterviewFeedbacks
+      description: |-
+        Delete up to 100 application interview feedback records identified by their compound keys. A successful delete removes all copies of the feedback. Deleting feedback that doesn't exist returns `success`, so a repeated delete is safe. Match returned results by key, not position.
+
+        ## Error handling
+
+        A batch can return HTTP `200` even when individual entries fail. Inspect every item in `responses`, match it by `key`, and handle its `error` separately from an HTTP failure. An entry's numeric `code` is not an HTTP status.
+
+        |HTTP status|Failure scope|Entry code|Message or condition|Cause|Corrective action|
+        |---|---|---|---|---|---|
+        |400|Whole request|Not applicable|Invalid request|The body can't be parsed as JSON, a field has the wrong type, the batch exceeds 100 keys, or a key has an invalid organization URN.|Fix the request before resending. Nothing in the batch is deleted.|
+        |401 or 403|Whole request|Not applicable|Authentication or permission failure|The token is missing or invalid, or the application lacks permission.|Fix authentication or permissions before resending.|
+        |500, 503, or 504|Whole request|Not applicable|Server error, unavailability, or timeout|The outcome is unknown for every key in the batch. Feedback for other applications may already be deleted.|Resend the delete for every affected key with backoff.|
+        |200|Individual entry|13 (INTERNAL)|Delete failure|The feedback couldn't be deleted.|Resend the failed key with backoff.|
+
+        Other entry codes aren't expected; handle them like `13`.
+
+        Whole-request failures have no `responses` array. They return a JSON body with a numeric `status` (the HTTP status code) and a `message`, with `Content-Type: application/json`. Act on the HTTP status rather than parsing `message`; in rare cases, the body can differ. No `Retry-After` header is sent.
+      parameters:
+      - name: LinkedIn-Version
+        in: header
+        required: true
+        description: The API version.
+        schema:
+          type: string
+          enum:
+          - '202611'
+          example: '202611'
+      requestBody:
+        description: The interview feedback records to delete.
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchDeleteApplicationInterviewFeedbacksRequest'
+            examples:
+              sample:
+                summary: Delete one interview feedback record.
+                value:
+                  keys:
+                  - externalApplicationId: kg_app_test_0002
+                    integrationContext: urn:li:organization:1000
+                    externalInterviewFeedbackId: test_feedback_0001
+      responses:
+        '200':
+          description: 'The batch was processed. Inspect each item in `responses`: `success` marks a completed entry and `error` describes an entry that failed. HTTP 200 does not mean every entry succeeded.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchDeleteApplicationInterviewFeedbacksResponse'
+              examples:
+                sample:
+                  summary: The feedback was deleted.
+                  value:
+                    responses:
+                    - key:
+                        externalApplicationId: kg_app_test_0002
+                        integrationContext: urn:li:organization:1000
+                        externalInterviewFeedbackId: test_feedback_0001
+                      success: {}
+        '400':
+          description: 'Invalid JSON, wrong field type, more than 100 keys, or a key with an invalid organization URN. Nothing is deleted. Fix the request before resending. The body is JSON with a numeric `status` and a `message`; in rare cases, it can differ. Act on the HTTP status rather than parsing `message`.'
+        '401':
+          description: Missing or invalid access token. Fix authentication before resending.
+        '403':
+          description: The application lacks permission. Fix permissions before resending.
+        '500':
+          description: 'Server error with an unknown outcome. Resend the delete for every affected key with backoff.'
+        '503':
+          description: 'API unavailability with an unknown outcome. Resend the delete for every affected key with backoff.'
+        '504':
+          description: 'Timeout with an unknown outcome. Resend the delete for every affected key with backoff.'
+        default:
+          description: |-
+            A whole-request failure has no `responses` array. Act on the HTTP status, not the per-entry error schema. The body is JSON with a numeric `status` (the HTTP status code) and a `message`, with `Content-Type: application/json`; in rare cases, the body can differ. Do not parse `message` as an error identifier. No `Retry-After` header is sent.
+  /rest/applicationInterviewFeedbacks:batchUpdate:
+    post:
+      operationId: batchUpdateApplicationInterviewFeedbacks
+      summary: Create or update application interview feedback.
+      tags:
+      - applicationInterviewFeedbacks
+      description: |-
+        Create or update up to 100 application interview feedback records. Each envelope pairs a feedback key with its data. An update replaces the stored feedback, so fields you omit are cleared. Match returned results by key, not position.
+
+        Empty feedback strings and empty evaluations arrays are accepted and saved. Null for either field is treated as omission and clears the previous field. Continue to provide both prescribed required fields. Timestamps accept JSON integers or strings of digits. The API does not compare their ordering.
+
+        ## Error handling
+
+        A batch can return HTTP `200` even when individual entries fail. Inspect every item in `responses`, match it by `key`, and handle its `error` separately from an HTTP failure. An entry's numeric `code` is not an HTTP status.
+
+        |HTTP status|Failure scope|Entry code|Message or condition|Cause|Corrective action|
+        |---|---|---|---|---|---|
+        |400|Whole request|Not applicable|Invalid request|The body can't be parsed as JSON, a field has the wrong type, `interviewType` isn't `PHONE_SCREEN` or `ONSITE`, the batch exceeds 100 envelopes, or a key has an invalid organization URN.|Fix the request before resending. Nothing in the batch is written.|
+        |400|Whole request|Not applicable|Negative or noninteger timestamp|A timestamp isn't a nonnegative whole number.|Correct it before resending. Nothing in the batch is written.|
+        |401 or 403|Whole request|Not applicable|Authentication or permission failure|The token is missing or invalid, or the application lacks permission.|Fix authentication or permissions before resending.|
+        |500, 503, or 504|Whole request|Not applicable|Server error, unavailability, or timeout|The outcome is unknown for every key in the batch. Feedback for other applications in the same batch may already be written.|Resend the latest data for every affected key with backoff.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|`externalLastModifiedAt is required`|`externalLastModifiedAt` was omitted.|Provide `externalLastModifiedAt` and resend the failed entry.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|Creation timestamp outside the supported range|externalCreatedAt is zero or later than 253402300799000.|Provide a creation time within the supported range. externalLastModifiedAt accepts zero and has no additional date upper bound.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|Duplicate key|The same key appears more than once in `envelopes`. Every copy is rejected.|Send each key once, with its latest data, and resend the failed entries.|
+        |200|Individual entry|13 (INTERNAL)|Write failure|The feedback couldn't be stored.|Resend the failed entry with backoff.|
+
+        Entry messages start with the input index and key, for example `Entry at index 1 (externalApplicationId="jdoe_sw_engr_1001", externalInterviewFeedbackId="APPL_INTERVIEW_0002"): `. Don't match message text as a stable error identifier. Other entry codes aren't expected; handle them like `13`.
+
+        Whole-request failures have no `responses` array. They return a JSON body with a numeric `status` (the HTTP status code) and a `message`, with `Content-Type: application/json`. Act on the HTTP status rather than parsing `message`; in rare cases, the body can differ. No `Retry-After` header is sent.
+      parameters:
+      - name: LinkedIn-Version
+        in: header
+        required: true
+        description: The API version.
+        schema:
+          type: string
+          enum:
+          - '202611'
+          example: '202611'
+      requestBody:
+        description: The interview feedback records to create or update.
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchUpdateApplicationInterviewFeedbacksRequest'
+            examples:
+              sample:
+                summary: Create or update one interview feedback record.
+                value:
+                  envelopes:
+                  - key:
+                      externalApplicationId: jdoe_sw_engr_1001
+                      integrationContext: urn:li:organization:70540833
+                      externalInterviewFeedbackId: APPL_INTERVIEW_0001
+                    value:
+                      feedback: 'Great interview!'
+                      interviewer:
+                        firstName: Rita
+                        lastName: Book
+                      evaluations:
+                      - attribute: Verbal Communication
+                        result: '4/5'
+                      externalCreatedAt: '1757028941000'
+                      externalLastModifiedAt: '1757028941000'
+      responses:
+        '200':
+          description: |-
+            The batch was processed. Inspect each item in `responses`: `success` marks a completed entry and `error` describes an entry that failed. HTTP 200 does not mean every entry succeeded.
+
+            | Entry code | Message or condition | Cause | Corrective action |
+            |---|---|---|---|
+            |3 (INVALID_ARGUMENT)|`externalLastModifiedAt is required`|`externalLastModifiedAt` was omitted.|Provide `externalLastModifiedAt` and resend the failed entry.|
+            |3 (INVALID_ARGUMENT)|Invalid `externalCreatedAt`|`externalCreatedAt` is `0` or later than `253402300799000` (9999-12-31T23:59:59Z UTC).|Send the real creation time and resend the failed entry.|
+            |3 (INVALID_ARGUMENT)|Duplicate key|The same key appears more than once in `envelopes`. Every copy is rejected.|Send each key once, with its latest data, and resend the failed entries.|
+            |13 (INTERNAL)|Write failure|The feedback couldn't be stored.|Resend the failed entry with backoff.|
+
+            Entry messages start with the input index and key, for example `Entry at index 1 (externalApplicationId="jdoe_sw_engr_1001", externalInterviewFeedbackId="APPL_INTERVIEW_0002"): `. Don't match message text as a stable error identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchUpdateApplicationInterviewFeedbacksResponse'
+              examples:
+                sample:
+                  summary: The feedback was written.
+                  value:
+                    responses:
+                    - key:
+                        externalApplicationId: jdoe_sw_engr_1001
+                        integrationContext: urn:li:organization:70540833
+                        externalInterviewFeedbackId: APPL_INTERVIEW_0001
+                      success: {}
+                mixed:
+                  summary: One record written and one missing its last-modified time.
+                  value:
+                    responses:
+                    - key:
+                        externalApplicationId: jdoe_sw_engr_1001
+                        integrationContext: urn:li:organization:70540833
+                        externalInterviewFeedbackId: APPL_INTERVIEW_0001
+                      success: {}
+                    - key:
+                        externalApplicationId: jdoe_sw_engr_1001
+                        integrationContext: urn:li:organization:70540833
+                        externalInterviewFeedbackId: APPL_INTERVIEW_0002
+                      error:
+                        code: 3
+                        message: 'Entry at index 1 (externalApplicationId="jdoe_sw_engr_1001", externalInterviewFeedbackId="APPL_INTERVIEW_0002"): externalLastModifiedAt is required'
+                missingLastModifiedAt:
+                  summary: Missing last-modified time
+                  description: 'The feedback value omits `externalLastModifiedAt`. Provide it and resend the failed entry.'
+                  value:
+                    responses:
+                    - key:
+                        externalApplicationId: jdoe_sw_engr_1001
+                        integrationContext: urn:li:organization:70540833
+                        externalInterviewFeedbackId: APPL_INTERVIEW_0001
+                      error:
+                        code: 3
+                        message: 'Entry at index 0 (externalApplicationId="jdoe_sw_engr_1001", externalInterviewFeedbackId="APPL_INTERVIEW_0001"): externalLastModifiedAt is required'
+        '400':
+          description: 'Invalid JSON, wrong field type, a negative or noninteger timestamp, an `interviewType` other than `PHONE_SCREEN` or `ONSITE`, more than 100 envelopes, or a key with an invalid organization URN. Nothing is written. Fix the request before resending. The body is JSON with a numeric `status` and a `message`; in rare cases, it can differ. Act on the HTTP status rather than parsing `message`.'
+        '401':
+          description: Missing or invalid access token. Fix authentication before resending.
+        '403':
+          description: The application lacks permission. Fix permissions before resending.
+        '500':
+          description: 'Server error with an unknown outcome. Resend the latest data for every affected key with backoff.'
+        '503':
+          description: 'API unavailability with an unknown outcome. Resend the latest data for every affected key with backoff.'
+        '504':
+          description: 'Timeout with an unknown outcome. Resend the latest data for every affected key with backoff.'
+        default:
+          description: |-
+            A whole-request failure has no `responses` array. Act on the HTTP status, not the per-entry error schema. The body is JSON with a numeric `status` (the HTTP status code) and a `message`, with `Content-Type: application/json`; in rare cases, the body can differ. Do not parse `message` as an error identifier. No `Retry-After` header is sent.
+components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://www.linkedin.com/oauth/v2/accessToken
+          scopes: {}
+  schemas:
+    Actor:
+      type: object
+      description: Identifies a person who performed an action, such as writing a note or an interview evaluation.
+      properties:
+        firstName:
+          type: string
+          description: The first name of the actor.
+          example: Rita
+        lastName:
+          type: string
+          description: The last name of the actor.
+          example: Book
+      required:
+      - firstName
+      - lastName
+    Any:
+      type: object
+      properties:
+        '@type':
+          type: string
+      additionalProperties: true
+      description: A typed payload identified by @type.
+    ApplicationInterviewFeedback:
+      type: object
+      description: Interview feedback for a job application in your applicant tracking system. Provide its identifiers in the key, not in this value.
+      properties:
+        feedback:
+          type: string
+          description: The general feedback about the interview.
+          example: 'Great interview!'
+        interviewType:
+          allOf:
+          - $ref: '#/components/schemas/InterviewType'
+          description: 'The type of interview conducted. Possible values are: `PHONE_SCREEN` or `ONSITE`.'
+        interviewer:
+          allOf:
+          - $ref: '#/components/schemas/Actor'
+          description: The person who interviewed the candidate and wrote the evaluation.
+        evaluations:
+          type: array
+          items:
+            $ref: '#/components/schemas/InterviewEvaluation'
+          description: A list of final evaluations for this interview.
+        externalCreatedAt:
+          oneOf:
+          - type: string
+            format: uint64
+            pattern: '^[0-9]+$'
+          - type: integer
+            format: uint64
+            minimum: 1
+            maximum: 253402300799000
+          description: 'Creation time in UTC epoch milliseconds, as an integer or string of digits. Negative or noninteger timestamps fail the whole request with HTTP 400 before writes. Zero or a value above 253402300799000 fails the entry with code 3. No timestamp ordering comparison is made.'
+          example: '1757028941000'
+        externalLastModifiedAt:
+          oneOf:
+          - type: string
+            format: uint64
+            pattern: '^[0-9]+$'
+          - type: integer
+            format: uint64
+            minimum: 0
+          description: 'Modification time in UTC epoch milliseconds, as an integer or string of digits. Negative or noninteger timestamps fail the whole request with HTTP 400 before writes. Zero is accepted, with no additional date upper bound or timestamp ordering comparison.'
+          example: '1757028941000'
+      required:
+      - feedback
+      - evaluations
+      - externalCreatedAt
+      - externalLastModifiedAt
+    ApplicationInterviewFeedbackKey:
+      type: object
+      description: Identifies a feedback record by its application ID, organization ID, and interview feedback ID.
+      properties:
+        externalApplicationId:
+          type: string
+          description: The unique application ID from your ATS.
+          example: jdoe_sw_engr_1001
+        integrationContext:
+          type: string
+          description: 'The customer''s organization ID, in the format `urn:li:organization:{id}`.'
+          example: urn:li:organization:70540833
+        externalInterviewFeedbackId:
+          type: string
+          description: The unique interview feedback ID for the job application.
+          example: APPL_INTERVIEW_0001
+      required:
+      - externalApplicationId
+      - integrationContext
+      - externalInterviewFeedbackId
+    BatchDeleteApplicationInterviewFeedbacksRequest:
+      type: object
+      description: Request to batch delete application interview feedbacks.
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApplicationInterviewFeedbackKey'
+          maxItems: 100
+          description: 'The keys of the interview feedback records to delete. Maximum 100 per call. Send each key only once per call. An empty list deletes nothing and returns HTTP `200` with `{"responses": []}`.'
+      required:
+      - keys
+    BatchDeleteApplicationInterviewFeedbacksResponse:
+      type: object
+      description: Response for a batch delete operation.
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchDeleteApplicationInterviewFeedbacksResponse.BatchDeleteIndividualResponse'
+          description: One result per distinct delete key; duplicate keys are deleted once. Always present, including an empty array for an empty batch.
+      required:
+      - responses
+    BatchDeleteApplicationInterviewFeedbacksResponse.BatchDeleteIndividualResponse:
+      type: object
+      description: |-
+        The result for one feedback record in a batch delete operation.
+
+        Exactly one of `success` or `error` is present alongside `key`, without a `result` wrapper.
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/ApplicationInterviewFeedbackKey'
+          description: The compound key identifying this result.
+        success:
+          allOf:
+          - $ref: '#/components/schemas/Empty'
+          description: Confirms deletion without returning the feedback.
+        error:
+          allOf:
+          - $ref: '#/components/schemas/Status'
+          description: Error details on failure.
+      required:
+      - key
+      allOf:
+      - not:
+          required:
+          - success
+          - error
+      - oneOf:
+        - required:
+          - success
+        - required:
+          - error
+    BatchUpdateApplicationInterviewFeedbacksRequest:
+      type: object
+      description: Request to batch create/update application interview feedbacks.
+      properties:
+        envelopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchUpdateApplicationInterviewFeedbacksRequest.Envelope'
+          maxItems: 100
+          description: 'The interview feedback records to create or update, one envelope per record. Maximum 100 per call. Send each key only once per call. An empty list writes nothing and returns HTTP `200` with `{"responses": []}`.'
+      required:
+      - envelopes
+    BatchUpdateApplicationInterviewFeedbacksRequest.Envelope:
+      type: object
+      description: A single envelope in a batch update request, pairing a compound key with the interview feedback data.
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/ApplicationInterviewFeedbackKey'
+          description: The compound key identifying this interview feedback.
+        value:
+          allOf:
+          - $ref: '#/components/schemas/ApplicationInterviewFeedback'
+          description: The interview feedback data to create or update.
+      required:
+      - key
+      - value
+    BatchUpdateApplicationInterviewFeedbacksResponse:
+      type: object
+      description: Response for a batch update operation.
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchUpdateApplicationInterviewFeedbacksResponse.BatchUpdateIndividualResponse'
+          description: One result per envelope, including code 3 for every copy of a repeated key. Always present, including an empty array for an empty batch.
+      required:
+      - responses
+    BatchUpdateApplicationInterviewFeedbacksResponse.BatchUpdateIndividualResponse:
+      type: object
+      description: |-
+        The result for one feedback record in a batch update operation.
+
+        Exactly one of `success` or `error` is present alongside `key`, without a `result` wrapper.
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/ApplicationInterviewFeedbackKey'
+          description: The compound key identifying this result.
+        success:
+          allOf:
+          - $ref: '#/components/schemas/Empty'
+          description: |-
+            Confirms the update without returning the feedback.
+        error:
+          allOf:
+          - $ref: '#/components/schemas/Status'
+          description: Error details on failure.
+      required:
+      - key
+      allOf:
+      - not:
+          required:
+          - success
+          - error
+      - oneOf:
+        - required:
+          - success
+        - required:
+          - error
+    Empty:
+      type: object
+      description: An empty object.
+    InterviewEvaluation:
+      type: object
+      description: A single evaluation within an interview feedback record, such as a final recommendation or an interview score for one qualification.
+      properties:
+        attribute:
+          type: string
+          description: 'The descriptive name of the qualification the candidate was evaluated for, for example "Verbal Communication" or "Technical Qualifications".'
+          example: Verbal Communication
+        result:
+          type: string
+          description: The result of the evaluation, such as a final recommendation or an interview score.
+          example: '4/5'
+      required:
+      - attribute
+    InterviewType:
+      type: string
+      description: |-
+        The type of interview conducted.
+
+        Values:
+        - `PHONE_SCREEN`: Phone screen interview.
+        - `ONSITE`: Onsite interview.
+      enum:
+      - PHONE_SCREEN
+      - ONSITE
+    Status:
+      type: object
+      description: 'An individual entry failure, not the whole-request HTTP error. `code` is a gRPC status code, not an HTTP status: 3 is INVALID_ARGUMENT and 13 is INTERNAL. Other codes aren''t expected; handle them like 13. `message` is developer-facing English text; don''t match its exact wording.'
+      properties:
+        code:
+          type: integer
+          format: int32
+          description: 'gRPC status code: 3 (INVALID_ARGUMENT) or 13 (INTERNAL). Not an HTTP status.'
+        message:
+          type: string
+          description: Developer-facing error message, in English.

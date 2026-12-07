@@ -1,0 +1,352 @@
+openapi: 3.0.3
+info:
+  title: Integration Configurations API
+  version: '202611'
+  description: Read and update configuration settings for customer integrations.
+servers:
+- url: https://api.linkedin.com
+paths:
+  /rest/integrationConfigurations:batchGet:
+    post:
+      operationId: integrationConfigurations_batchGet
+      summary: batchGet integrationConfigurations
+      description: Read configuration settings by key, up to 100 keys. Duplicate keys count
+        toward the limit and are read once. A key with no stored setting returns no row.
+      security:
+      - bearerAuth: []
+      parameters: &id001
+      - name: LinkedIn-Version
+        in: header
+        required: true
+        schema:
+          type: string
+        example: '202611'
+        description: The API version in YYYYMM format, such as 202611.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                keys:
+                  type: array
+                  maxItems: 100
+                  items:
+                    $ref: '#/components/schemas/Key'
+                  description: The configuration keys to read, up to 100. Duplicate keys
+                    count toward the limit and are read once. If keys is missing or
+                    empty, the response is 200 with no rows.
+            example:
+              keys:
+              - &id002
+                integrationContext: urn:li:organization:1234
+                tenantType: RECRUITER
+                integrationType: ONE_CLICK_EXPORT
+                configurationName: CALLBACK_URL
+        description: The keys to read. An empty body returns 200 with no rows.
+      responses:
+        '200':
+          description: The result rows. Each row has key and either value or error.
+            A row error affects only that row. The responses array is always present.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadResponse'
+        '400':
+          description: >-
+            The LinkedIn-Version header is missing, the body isn't valid JSON, there are more
+            than 100 keys (duplicates count), or a key field is missing, empty, or not valid.
+            Fix the request before sending it again.
+        '401':
+          description: The access token is missing, expired, or not valid. Get a new token,
+            then retry once.
+        '404':
+          description: The request uses GET, a wrong path, or LinkedIn-Version 202604.
+        '411':
+          description: A bodyless read has no Content-Length header. Send the JSON read
+            request, or send Content-Length 0 for a bodyless read.
+        '426':
+          description: The LinkedIn-Version value isn't active. Use an active version enabled
+            for your integration; don't retry an inactive version unchanged.
+        '429':
+          description: Each application can make up to 5,000 calls a day to these REST operations,
+            counted separately from REST.li calls to integrationConfigurations. The limit
+            resets at midnight UTC. Calls return 429 after the daily limit is reached,
+            until the reset. Retry with exponential backoff. The response has no Retry-After header.
+        '500':
+          description: The API encountered an error or timeout. Retry with exponential backoff. If it keeps failing, send fewer keys in each request.
+        '503':
+          description: The API encountered an error or timeout. Retry with exponential backoff. If it keeps failing, send fewer keys in each request.
+        '504':
+          description: The API encountered an error or timeout. Retry with exponential backoff. If it keeps failing, send fewer keys in each request.
+  /rest/integrationConfigurations:batchUpdate:
+    post:
+      operationId: integrationConfigurations_batchUpdate
+      summary: batchUpdate integrationConfigurations
+      description: Create or replace configuration values, up to 100 envelopes. Each key can
+        appear only once. A rejected setting value can return 400 after some settings were
+        written, as can an error or timeout with 500, 503, or 504. Read settings back before
+        sending an update again.
+      security:
+      - bearerAuth: []
+      parameters: *id001
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                envelopes:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: object
+                    required:
+                    - key
+                    - value
+                    properties:
+                      key:
+                        $ref: '#/components/schemas/Key'
+                      value:
+                        type: object
+                        required:
+                        - configurationValue
+                        properties:
+                          configurationValue:
+                            $ref: '#/components/schemas/ConfigurationValue'
+                        description: The new value. Provide only configurationValue;
+                          identify the setting in key.
+                  description: The settings to create or replace, up to 100. Each key can
+                    appear only once, even with different values. If envelopes is missing
+                    or empty, nothing is written and the response is 200 with no rows.
+                  uniqueItems: true
+            example:
+              envelopes:
+              - key: *id002
+                value:
+                  configurationValue:
+                    string: https://ats.example.com/customers/1234/exports
+        description: The settings to create or replace. An empty body writes nothing and
+          returns 200 with no rows.
+      responses:
+        '200':
+          description: The result rows. Each row has key and either success or error.
+            A row error affects only that row. The responses array is always present.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WriteResponse'
+        '400':
+          description: >-
+            The LinkedIn-Version header is missing, the body isn't valid JSON, there are more
+            than 100 envelopes (duplicates count), or a key field is missing, empty, or not valid.
+            A missing key or value, or duplicate update keys, rejects the request before any write. A setting that rejects its value can fail after some settings were written; read settings back before resubmitting.
+        '401':
+          description: The access token is missing, expired, or not valid. Get a new token,
+            then retry once.
+        '404':
+          description: The request uses GET, a wrong path, or LinkedIn-Version 202604.
+        '426':
+          description: The LinkedIn-Version value isn't active. Use an active version enabled
+            for your integration; don't retry an inactive version unchanged.
+        '429':
+          description: Each application can make up to 5,000 calls a day to these REST operations,
+            counted separately from REST.li calls to integrationConfigurations. The limit
+            resets at midnight UTC. Calls return 429 after the daily limit is reached,
+            until the reset. Retry with exponential backoff. The response has no Retry-After header.
+        '500':
+          description: The API encountered an error or timeout. Some settings can already be written. Read settings back before sending the update again.
+        '503':
+          description: The API encountered an error or timeout. Some settings can already be written. Read settings back before sending the update again.
+        '504':
+          description: The API encountered an error or timeout. Some settings can already be written. Read settings back before sending the update again.
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    Key:
+      type: object
+      required:
+      - integrationContext
+      - tenantType
+      - integrationType
+      - configurationName
+      properties:
+        integrationContext:
+          type: string
+          description: The customer integration context is an organization URN or contract URN from onboarding. A member URN or blank value is rejected with HTTP 400. The schema's lexical URN pattern does not enforce the complete service-level context validation.
+          minLength: 1
+          pattern: ^urn:[^\s:]+:[^\s:]+:.+$
+        tenantType:
+          type: string
+          enum:
+          - RECRUITER
+          - JOBS
+          description: Use the tenant assigned to the customer integration.
+        integrationType:
+          type: string
+          enum:
+          - ONE_CLICK_EXPORT
+          - IN_ATS_INDICATOR
+          - APPLY_WITH_LINKEDIN
+          - CSA_API
+          - PROFILE_PLUGIN
+          - EASY_APPLY
+          - PREMIUM_JOB_POSTING
+          - COMPANY_CONNECTIONS
+          - APPLY_CONNECT
+          - UNIFIED_SEARCH
+          - RECOMMENDED_MATCHES
+          - REPORTING_INSIGHTS
+          - CRM_ONE_CLICK_EXPORT
+          - IN_CRM_INDICATOR
+          - CRM_PROFILE_PLUGIN
+          - CRM_RECOMMENDED_MATCHES
+          - CRM_CSA_API
+          - INTERNAL_MOBILITY
+          - PARTNER_P4P
+          description: The integration type. Use a type that your program supports for this
+            customer. This value does not grant access to another program.
+        configurationName:
+          type: string
+          minLength: 1
+          description: Nonempty setting name from the applicable program guide.
+    EntryError:
+      type: object
+      required:
+      - code
+      - message
+      properties:
+        code:
+          type: integer
+          description: Entry code, not HTTP status.
+        message:
+          type: string
+    ConfigurationValue:
+      type: object
+      required:
+      - string
+      properties:
+        string:
+          type: string
+          description: String value for this setting. Follow the requirements in the
+            applicable program guide.
+      additionalProperties: false
+    Entity:
+      type: object
+      properties:
+        integrationContext:
+          type: string
+          description: Customer organization or contract URN assigned during onboarding.
+        tenantType:
+          type: string
+          enum:
+          - RECRUITER
+          - JOBS
+          description: Use the tenant assigned to the customer integration.
+        integrationType:
+          type: string
+          enum:
+          - ONE_CLICK_EXPORT
+          - IN_ATS_INDICATOR
+          - APPLY_WITH_LINKEDIN
+          - CSA_API
+          - PROFILE_PLUGIN
+          - EASY_APPLY
+          - PREMIUM_JOB_POSTING
+          - COMPANY_CONNECTIONS
+          - APPLY_CONNECT
+          - UNIFIED_SEARCH
+          - RECOMMENDED_MATCHES
+          - REPORTING_INSIGHTS
+          - CRM_ONE_CLICK_EXPORT
+          - IN_CRM_INDICATOR
+          - CRM_PROFILE_PLUGIN
+          - CRM_RECOMMENDED_MATCHES
+          - CRM_CSA_API
+          - INTERNAL_MOBILITY
+          - PARTNER_P4P
+          description: The integration type. Use a type that your program supports for this
+            customer. This value does not grant access to another program.
+        configurationName:
+          type: string
+          minLength: 1
+          description: Nonempty setting name from the applicable program guide.
+        configurationValue:
+          $ref: '#/components/schemas/ConfigurationValue'
+      required:
+      - integrationContext
+      - tenantType
+      - integrationType
+      - configurationName
+      - configurationValue
+      description: The stored setting, including the four key fields and configurationValue.
+    ReadResult:
+      type: object
+      required:
+      - key
+      properties:
+        key:
+          $ref: '#/components/schemas/Key'
+        value:
+          $ref: '#/components/schemas/Entity'
+        error:
+          $ref: '#/components/schemas/EntryError'
+      oneOf:
+      - required:
+        - value
+        not:
+          required:
+          - error
+      - required:
+        - error
+        not:
+          required:
+          - value
+    ReadResponse:
+      type: object
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReadResult'
+      required:
+      - responses
+      description: Match each row to your request by key, not by position. A read key with
+        no stored setting returns no row.
+    WriteResult:
+      type: object
+      required:
+      - key
+      properties:
+        key:
+          $ref: '#/components/schemas/Key'
+        success:
+          type: object
+          additionalProperties: false
+        error:
+          $ref: '#/components/schemas/EntryError'
+      oneOf:
+      - required:
+        - success
+        not:
+          required:
+          - error
+      - required:
+        - error
+        not:
+          required:
+          - success
+    WriteResponse:
+      type: object
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/WriteResult'
+      required:
+      - responses
+      description: Match each row to your request by key, not by position. A success
+        acknowledgement applies only to that row.

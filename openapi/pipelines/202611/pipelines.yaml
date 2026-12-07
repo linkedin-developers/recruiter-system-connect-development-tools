@@ -1,0 +1,312 @@
+openapi: 3.0.3
+info:
+  title: Sync pipelines
+  version: '202611'
+  description: "Create, update, and delete CRM pipelines with keyed batch requests. Use the same client-credentials token and CRM onboarding as 202604; no new grant is required. Any un-onboarded organization fails the whole request. At most 100 entries; repeated keys fail either action with HTTP 400. Limits are 100,000 requests per UTC day and 10,000 records per minute."
+servers:
+- url: https://api.linkedin.com
+security:
+- bearerAuth: []
+paths:
+  /rest/pipelines:batchUpdate:
+    post:
+      operationId: batchUpdatePipelines
+      summary: Create or update pipelines
+      parameters:
+      - name: LinkedIn-Version
+        in: header
+        required: true
+        description: The requested API version.
+        schema:
+          type: string
+          enum:
+          - '202611'
+      requestBody:
+        description: "An absent body, an empty object, or an omitted, null, or empty collection processes no entries and returns HTTP 200. The service makes no backend call. For a zero-entry response, handle either an omitted responses member or responses: []."
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRequest'
+            example:
+              envelopes:
+              - key: &id001
+                  externalPipelineId: pipeline-example
+                  integrationContext: urn:li:organization:123
+                value:
+                  title: Engineering candidates
+                  pipelineStatus: OPEN
+                  externalCreatedAt: '1790000000000'
+                  externalLastModifiedAt: '1790000000000'
+                  owners:
+                  - firstName: Alex
+                    lastName: Morgan
+                    emailAddress: alex@example.com
+                  accessRestricted: false
+      responses:
+        '200':
+          description: HTTP 200 returns keyed entry outcomes, not stored entities. Invalid input is entry code 3; backend failure is code 13. If a result is missing, treat the outcome as unknown; resend the latest affected data with backoff for backend failure.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchResponse'
+              example: &id002
+                responses:
+                - key: *id001
+                  success: {}
+        '400':
+          description: "Whole-request failure for malformed JSON, invalid enum values, more than 100 entries, or repeated keys in either operation. Do not retry unchanged. Normally JSON with numeric status and string message; exceptional deployment bodies can differ."
+        default:
+          description: "Whole-request failure, including customer access failure. Errors normally return application/json with numeric status and string message. Gateway errors also include x-restli-gateway-error: true, serviceErrorCode, and code. Deployment failures can return a different body; act on HTTP status, not message wording. After 5xx, timeout, or dropped connection, resend the latest data for every key with backoff, never older after newer. Update replaces the record; deleting a missing key succeeds. Exactly-once processing is not guaranteed."
+  /rest/pipelines:batchDelete:
+    post:
+      operationId: batchDeletePipelines
+      summary: Delete pipelines
+      parameters:
+      - name: LinkedIn-Version
+        in: header
+        required: true
+        description: The requested API version.
+        schema:
+          type: string
+          enum:
+          - '202611'
+      requestBody:
+        description: "An absent body, an empty object, or an omitted, null, or empty collection processes no entries and returns HTTP 200. The service makes no backend call. For a zero-entry response, handle either an omitted responses member or responses: []."
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteRequest'
+            example:
+              keys:
+              - *id001
+      responses:
+        '200':
+          description: HTTP 200 returns keyed entry outcomes, not stored entities. Invalid input is entry code 3; backend failure is code 13. If a result is missing, treat the outcome as unknown; resend the latest affected data with backoff for backend failure.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchResponse'
+              example: *id002
+        '400':
+          description: "Whole-request failure for malformed JSON, invalid enum values, more than 100 entries, or repeated keys in either operation. Do not retry unchanged. Normally JSON with numeric status and string message; exceptional deployment bodies can differ."
+        default:
+          description: "Whole-request failure, including customer access failure. Errors normally return application/json with numeric status and string message. Gateway errors also include x-restli-gateway-error: true, serviceErrorCode, and code. Deployment failures can return a different body; act on HTTP status, not message wording. After 5xx, timeout, or dropped connection, resend the latest data for every key with backoff, never older after newer. Update replaces the record; deleting a missing key succeeds. Exactly-once processing is not guaranteed."
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    PipelineKey:
+      type: object
+      properties:
+        externalPipelineId:
+          type: string
+          description: CRM identifier. Nonempty and not whitespace-only; no length limit.
+          pattern: \S
+        integrationContext:
+          type: string
+          description: Customer organization URN, urn:li:organization:{id}. Other forms, including company URNs, fail the
+            entry with code 3.
+      description: ''
+      required:
+      - externalPipelineId
+      - integrationContext
+    Owner:
+      type: object
+      properties:
+        firstName:
+          type: string
+          description: Owner first name, if provided.
+        lastName:
+          type: string
+          description: Owner last name, if provided.
+        emailAddress:
+          type: string
+          description: Owner email, if provided.
+          format: email
+        ownerType:
+          type: string
+          description: Ignored operationally; omit it. PRIMARY and ALTERNATE parse. UNKNOWN or unlisted values fail the
+            whole request with HTTP 400.
+          enum:
+          - PRIMARY
+          - ALTERNATE
+      description: ''
+      allOf:
+      - oneOf:
+        - required: [firstName, lastName]
+        - not:
+            anyOf:
+            - required: [firstName]
+            - required: [lastName]
+    Pipeline:
+      type: object
+      properties:
+        description:
+          type: string
+          description: Pipeline description.
+          pattern: \S
+        externalJobPostingIds:
+          type: array
+          items:
+            type: string
+            pattern: \S
+          description: External job IDs; omission provides an empty list.
+          default: []
+          maxItems: 100
+        locations:
+          type: array
+          items:
+            type: string
+            pattern: \S
+          description: Free-text locations; omission provides an empty list.
+          default: []
+          maxItems: 50
+        owners:
+          type: array
+          items:
+            $ref: '#/components/schemas/Owner'
+          description: Zero or one owner. More than one owner is rejected.
+          maxItems: 1
+        pipelineStatus:
+          type: string
+          description: OPEN permits candidate additions and shows the pipeline as an export target; CLOSED does
+            not.
+          enum:
+          - OPEN
+          - CLOSED
+        skills:
+          type: array
+          items:
+            type: string
+            pattern: \S
+          description: Free-text skills; omission provides an empty list.
+          default: []
+          maxItems: 200
+        title:
+          type: string
+          description: Pipeline title. Nonempty and not whitespace-only; no length limit.
+          pattern: \S
+        externalCreatedAt:
+          description: Creation time in your CRM. Provide whole milliseconds since the Unix epoch as decimal JSON strings.
+            JSON numbers and leading zeros are also accepted. externalCreatedAt must be greater than zero, and externalLastModifiedAt
+            must not precede it. Values above 9223372036854775807 fail the entry with code 3; negative, blank, or unsigned-64
+            out-of-range strings fail the whole request with HTTP 400. No future-time check applies. The timestamp type
+            alternatives model transport input; backend semantic rules and entry code 3 still apply.
+          oneOf:
+          - type: string
+            pattern: ^0*(?:[0-9]{1,19}|0[0-9]{19}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$
+          - type: integer
+            minimum: 0
+            maximum: 18446744073709551615
+        externalLastModifiedAt:
+          description: Last-modified time in your CRM. Provide whole milliseconds since the Unix epoch as decimal JSON strings.
+            JSON numbers and leading zeros are also accepted. externalCreatedAt must be greater than zero, and externalLastModifiedAt
+            must not precede it. Values above 9223372036854775807 fail the entry with code 3; negative, blank, or unsigned-64
+            out-of-range strings fail the whole request with HTTP 400. No future-time check applies. The timestamp type
+            alternatives model transport input; backend semantic rules and entry code 3 still apply.
+          oneOf:
+          - type: string
+            pattern: ^0*(?:[0-9]{1,19}|0[0-9]{19}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$
+          - type: integer
+            minimum: 0
+            maximum: 18446744073709551615
+        accessRestricted:
+          type: boolean
+          description: Whether access is restricted through the existing CRM ACL workflow.
+          default: false
+      description: ''
+      required:
+      - pipelineStatus
+      - title
+      - externalCreatedAt
+      - externalLastModifiedAt
+    Envelope:
+      type: object
+      properties:
+        key:
+          $ref: '#/components/schemas/PipelineKey'
+        value:
+          $ref: '#/components/schemas/Pipeline'
+      description: ''
+      required:
+      - key
+      - value
+    UpdateRequest:
+      type: object
+      properties:
+        envelopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Envelope'
+          description: Entries to create or update; an empty array processes no entries.
+          maxItems: 100
+          nullable: true
+      description: ''
+    DeleteRequest:
+      type: object
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/PipelineKey'
+          description: Keys to delete; an empty array processes no entries.
+          maxItems: 100
+          nullable: true
+      description: ''
+    EntryError:
+      type: object
+      properties:
+        code:
+          type: integer
+          description: Canonical entry error code, not an HTTP status.
+        message:
+          type: string
+          description: Error message; do not depend on exact wording.
+      description: ''
+    Result:
+      type: object
+      properties:
+        key:
+          $ref: '#/components/schemas/ResponsePipelineKey'
+        success:
+          type: object
+          properties: {}
+          description: Empty success acknowledgement; no entity is returned.
+        error:
+          $ref: '#/components/schemas/EntryError'
+      description: ''
+      required:
+      - key
+      oneOf:
+      - required:
+        - success
+        not:
+          required:
+          - error
+      - required:
+        - error
+        not:
+          required:
+          - success
+    BatchResponse:
+      type: object
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/Result'
+          description: Correlate results by compound key, not list order.
+      description: ''
+    ResponsePipelineKey:
+      type: object
+      properties:
+        externalPipelineId:
+          type: string
+          description: Pipeline identifier in your CRM.
+        integrationContext:
+          type: string
+          description: Customer organization URN, for example urn:li:organization:123.
+      description: Echoed input key. A validation-error result may retain an incomplete submitted key; this does
+        not relax valid request-key requirements.

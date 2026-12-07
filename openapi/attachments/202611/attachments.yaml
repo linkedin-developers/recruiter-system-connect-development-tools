@@ -1,0 +1,617 @@
+openapi: 3.0.3
+info:
+  title: LinkedIn Talent Solutions APIs
+  version: '202611'
+servers:
+- url: https://api.linkedin.com
+security:
+- oauth2: []
+tags:
+- name: attachments
+  description: Manage attachment metadata and references to previously uploaded files. These operations do not upload file bytes or create upload URLs.
+paths:
+  /rest/attachments:batchDelete:
+    post:
+      operationId: batchDeleteAttachments
+      summary: Request deletion of attachments identified by their compound keys.
+      tags:
+      - attachments
+      description: |-
+        Delete attachments identified by their compound keys. Send up to 100 keys, each key only once. Completed and mixed batches return HTTP 200; an empty batch returns {"responses":[]}. Deleting a missing attachment returns success. Match results by key, not request position. Success deletes both the record and uploaded file during the call. If the file is already gone, deletion succeeds. Other file-deletion failures return code 13 and keep the record; resend that key later. Fabricated references can fail repeatedly with 13. No additional retention period is promised.
+
+        The examples use LinkedIn-Version: 202611.
+
+        - Partner requests use APPLICATION. The quota is unchanged from REST.li at 1,000,000 requests per UTC day for rest/attachments. Include all required fields; missing fields do not necessarily fail the whole request.
+        - Send internalAttachmentUrn as a URN string, as in REST.li. Timestamps accept JSON strings or JSON numbers.
+        - Upload is unchanged. POST /v2/hireMediaUrl returns 201 with the signed URL in x-linkedin-id. POST file bytes to that URL; the 201 location header supplies the file path. Remove its leading slash and prefix urn:li:ambryBlob: to form the file reference.
+
+        An active RSC integration with the organization in integrationContext is required, as in REST.li. No new permission or scope is required. Without that integration the whole request returns HTTP 403 and writes nothing.
+
+        Null fields are treated as omitted. Missing bodies or collections, null collections, and empty arrays are empty batches. Continue to send required fields. Missing, null, or empty keys and null array items fail the whole request with 400, as do missing or invalid integrationContext, entity type, or attachment type, and mixed organizations. Missing or blank external IDs fail only the affected delete entry with code 3.
+
+        Invalid JSON, unlisted or incorrectly cased enum values, and more than 100 keys fail the whole request with HTTP 400. Entry codes are 3 (INVALID_ARGUMENT), 13 (INTERNAL), and 14 (UNAVAILABLE). Fix code 3 before resending that entry; resend entries with 13 or 14 later with backoff. Deleting a missing attachment returns success, not code 5 (NOT_FOUND).
+
+        Whole-request errors use application/json with numeric HTTP status and message, and no responses array. Act on HTTP status, not message text; rare failures can return a different body. A whole-request 4xx writes or deletes nothing. Fix 400, 401, and 403 before resending. After a 5xx, timeout, or dropped connection, resend the latest data for every key with backoff. Never resend older data after newer data. Exactly-once processing is not guaranteed.
+      parameters:
+      - name: LinkedIn-Version
+        in: header
+        required: true
+        description: The API version used in the examples.
+        schema:
+          type: string
+          enum:
+          - '202611'
+          example: '202611'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/BatchDeleteAttachmentsRequest_Request_attachments_batchDeleteAttachments'
+              - type: object
+                properties:
+                  keys:
+                    type: array
+                    items: {}
+                    maxItems: 100
+            examples:
+              synthetic:
+                summary: Example request; replace placeholders before sending.
+                value:
+                  keys:
+                  - externalReferenceEntityId: application-001
+                    integrationContext: urn:li:organization:123456
+                    externalAttachmentId: attachment-001
+                    externalReferenceEntityType: APPLICATION
+                    attachmentType: RESUME
+      responses:
+        '200':
+          description: The response model requires a responses array containing one result per key, empty for an empty batch. Each result includes key and exactly one of success or error. Match by key, not request position.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchDeleteAttachmentsResponse'
+              examples:
+                synthetic:
+                  summary: Example success result.
+                  value:
+                    responses:
+                    - key:
+                        externalReferenceEntityId: application-001
+                        integrationContext: urn:li:organization:123456
+                        externalAttachmentId: attachment-001
+                        externalReferenceEntityType: APPLICATION
+                        attachmentType: RESUME
+                      success: {}
+        default:
+          description: Whole-request failure with no responses array. JSON errors contain numeric HTTP status and message; act on HTTP status, not message text. Fix 400, 401, or 403 before resending. After a 5xx or unknown outcome, resend the latest data for every key with backoff.
+  /rest/attachments:batchUpdate:
+    post:
+      operationId: batchUpdateAttachments
+      summary: Create or update attachment metadata and a reference to a previously uploaded file.
+      tags:
+      - attachments
+      description: |-
+        Create or update attachment metadata and a reference to a previously uploaded file. Sending an existing key replaces its stored metadata. Send up to 100 envelopes, each key only once. An empty array writes nothing and returns no results. Match results by key, not request position. Results from attachment processing appear first, followed by entries that failed conversion before processing. Key-conversion errors or malformed attachment URNs fail the whole batch; other update value-conversion errors affect only their entries. This operation does not upload binary content. Use a reference from the upload workflow; deleting an attachment whose reference didn't come from it can fail repeatedly with code 13.
+
+        The examples use LinkedIn-Version: 202611.
+
+        - Partner requests use APPLICATION. The quota is unchanged from REST.li at 1,000,000 requests per UTC day for rest/attachments. Include all required fields; missing fields do not necessarily fail the whole request.
+        - Send internalAttachmentUrn as a URN string, as in REST.li. Timestamps accept JSON strings or JSON numbers.
+        - Upload is unchanged. POST /v2/hireMediaUrl returns 201 with the signed URL in x-linkedin-id. POST file bytes to that URL; the 201 location header supplies the file path. Remove its leading slash and prefix urn:li:ambryBlob: to form the file reference.
+
+        An active RSC integration with the organization in integrationContext is required, as in REST.li. No new permission or scope is required. Without that integration the whole request returns HTTP 403 and writes nothing.
+
+        Null fields are treated as omitted. Missing bodies or collections, null collections, and empty arrays return HTTP 200 with {"responses":[]}. Continue to send required fields. Updates replace metadata; nothing is preserved from omitted fields.
+
+        Missing, null, or empty keys and null array items fail the whole request with 400. Missing or invalid integrationContext, entity type, attachment type, or external IDs, and mixed organizations, also fail the whole update request. Missing values or metadata fields, blank filenames, zero timestamps, and reversed timestamp ordering fail the entry with code 3. Empty or malformed Ambry URNs and negative or nonnumeric timestamps fail the whole request with 400.
+
+        Invalid JSON, unlisted or incorrectly cased enum values, and more than 100 envelopes fail the whole request with HTTP 400. Entry codes are 3 (INVALID_ARGUMENT) and 13 (INTERNAL). Fix code 3 before resending that entry; resend entries with 13 later with backoff.
+
+        Completed and mixed batches return HTTP 200. Whole-request errors use application/json with numeric HTTP status and message, and no responses array. Act on HTTP status, not message text; rare failures can return a different body. A whole-request 4xx writes nothing. Fix 400, 401, and 403 before resending. After a 5xx, timeout, or dropped connection, resend the latest data for every key with backoff. Never resend older data after newer data. Exactly-once processing is not guaranteed.
+      parameters:
+      - name: LinkedIn-Version
+        in: header
+        required: true
+        description: The API version used in the examples.
+        schema:
+          type: string
+          enum:
+          - '202611'
+          example: '202611'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/BatchUpdateAttachmentsRequest_Request_attachments_batchUpdateAttachments'
+              - type: object
+                properties:
+                  envelopes:
+                    type: array
+                    items: {}
+                    maxItems: 100
+            examples:
+              synthetic:
+                summary: Example request; replace placeholders before sending.
+                value:
+                  envelopes:
+                  - key:
+                      externalReferenceEntityId: application-001
+                      integrationContext: urn:li:organization:123456
+                      externalAttachmentId: attachment-001
+                      externalReferenceEntityType: APPLICATION
+                      attachmentType: RESUME
+                    value:
+                      externalFileName: resume.pdf
+                      fileType: PDF
+                      internalAttachmentUrn: 'urn:li:ambryBlob:{blobId}'
+                      externalCreatedAt: '1757552826000'
+                      externalLastModifiedAt: '1757552826000'
+      responses:
+        '200':
+          description: The response model requires a responses array containing one result per envelope, empty for an empty batch. Each result includes key and exactly one of success or error. Match by key, not request position.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchUpdateAttachmentsResponse'
+              examples:
+                synthetic:
+                  summary: Example success result.
+                  value:
+                    responses:
+                    - key:
+                        externalReferenceEntityId: application-001
+                        integrationContext: urn:li:organization:123456
+                        externalAttachmentId: attachment-001
+                        externalReferenceEntityType: APPLICATION
+                        attachmentType: RESUME
+                      success: {}
+        default:
+          description: Whole-request failure with no responses array. JSON errors contain numeric HTTP status and message; act on HTTP status, not message text. Fix 400, 401, or 403 before resending. After a 5xx or unknown outcome, resend the latest data for every key with backoff.
+components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://www.linkedin.com/oauth/v2/accessToken
+          scopes: {}
+  parameters:
+    LinkedInVersion:
+      name: LinkedIn-Version
+      in: header
+      required: true
+      description: |-
+        Example header value: 202611.
+
+        The pattern checks syntax only, not accepted versions or later-version support. Refer to the operation's header parameter.
+      schema:
+        type: string
+        pattern: ^\d{6}(\.\d{2})?$
+        example: '202611'
+  schemas:
+    Any:
+      type: object
+      properties:
+        '@type':
+          type: string
+      additionalProperties: true
+      description: A typed payload identified by @type.
+    Attachment:
+      type: object
+      description: Attachment metadata and a reference to a previously uploaded file. Identifying fields belong in the compound key. No binary content is carried in this object.
+      properties:
+        externalFileName:
+          type: string
+          description: Required original file name provided by your system. Missing, null, or blank names fail the update entry with code 3.
+          example: resume.pdf
+        fileType:
+          allOf:
+          - $ref: '#/components/schemas/FileType'
+          description: Required document format. Use PDF, DOC, DOCX, or TXT for a resume; do not send UNKNOWN.
+          example: PDF
+        internalAttachmentUrn:
+          type: string
+          description: Ambry URN of a previously uploaded LinkedIn file, sent as a string in the form urn:li:ambryBlob:{id}, the same value REST.li takes. It is not file bytes or an upload URL. Use a reference from the upload workflow; deleting an attachment whose reference didn't come from it can fail repeatedly with code 13.
+          example: 'urn:li:ambryBlob:{blobId}'
+        externalCreatedAt:
+          oneOf:
+          - type: string
+            format: uint64
+            pattern: '^[0-9]+$'
+          - type: integer
+            format: uint64
+            minimum: 1
+          description: Required positive UTC epoch milliseconds, not in the future. Send a JSON integer or string of digits. Negative or nonnumeric values fail the whole request with 400; zero fails the entry with code 3.
+          example: '1757552826000'
+        externalLastModifiedAt:
+          oneOf:
+          - type: string
+            format: uint64
+            pattern: '^[0-9]+$'
+          - type: integer
+            format: uint64
+            minimum: 1
+          description: Required positive UTC epoch milliseconds, not in the future or earlier than externalCreatedAt. Send a JSON integer or string of digits. Negative or nonnumeric values fail the whole request with 400; zero or reversed ordering fails the entry with code 3.
+          example: '1757552826000'
+    AttachmentKey:
+      type: object
+      description: Compound identity formed from the associated entity identifier, organization, attachment identifier, associated entity type and attachment type.
+      properties:
+        externalReferenceEntityId:
+          type: string
+          description: Identifier assigned by your system to the associated application or candidate. Provide a nonempty identifier.
+          example: application-001
+        integrationContext:
+          type: string
+          description: Organization that owns the attachment, in the form urn:li:organization:{id}.
+          example: urn:li:organization:123456
+        externalAttachmentId:
+          type: string
+          maxLength: 50
+          description: Identifier assigned by your system to the attachment. Provide a nonempty identifier of at most 50 characters, unchanged from REST.li. Overlength validation is not consistently enforced; do not rely on acceptance.
+          example: attachment-001
+        externalReferenceEntityType:
+          allOf:
+          - $ref: '#/components/schemas/ExternalReferenceEntityType'
+          - type: string
+            enum:
+            - APPLICATION
+          description: Type of associated entity. Use APPLICATION.
+          example: APPLICATION
+        attachmentType:
+          allOf:
+          - $ref: '#/components/schemas/AttachmentType'
+          - type: string
+            enum:
+            - RESUME
+          description: Type of attachment. Provide RESUME.
+          example: RESUME
+      required:
+      - externalReferenceEntityId
+      - externalAttachmentId
+      - integrationContext
+      - externalReferenceEntityType
+      - attachmentType
+    AttachmentType:
+      type: string
+      description: |-
+        The type of an attachment.
+
+        Values:
+        - `RESUME`: A candidate's resume or CV.
+      enum:
+      - UNKNOWN
+      - RESUME
+    BatchDeleteAttachmentsRequest:
+      type: object
+      description: Request to batch delete attachments.
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttachmentKey'
+          description: List of compound keys identifying attachments to delete.
+    BatchDeleteAttachmentsResponse:
+      type: object
+      description: Response for a batch delete operation.
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchDeleteAttachmentsResponse.BatchDeleteIndividualResponse'
+          description: Per-entity results for the delete operation.
+      required:
+      - responses
+    BatchDeleteAttachmentsResponse.BatchDeleteIndividualResponse:
+      type: object
+      description: |-
+        Per-entity result for a batch delete operation.
+
+        Exactly one of `success`, `error` must be present (result).
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/AttachmentKey'
+          description: The compound key identifying this result.
+        success:
+          allOf:
+          - $ref: '#/components/schemas/Empty'
+          description: Success marker. Intentionally does not echo the entity back.
+        error:
+          allOf:
+          - $ref: '#/components/schemas/Status'
+          description: Error details on failure.
+      required:
+      - key
+      allOf:
+      - not:
+          required:
+          - success
+          - error
+      - oneOf:
+        - required:
+          - success
+        - required:
+          - error
+    BatchUpdateAttachmentsRequest:
+      type: object
+      description: Request to batch create/update attachments.
+      properties:
+        envelopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchUpdateAttachmentsRequest.Envelope'
+          description: List of attachment envelopes to create or update. Maximum 100 per call.
+    BatchUpdateAttachmentsRequest.Envelope:
+      type: object
+      description: A single envelope in a batch update request, pairing a compound key with the attachment data.
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/AttachmentKey'
+          description: The compound key identifying this attachment.
+        value:
+          allOf:
+          - $ref: '#/components/schemas/Attachment'
+          description: The attachment data to create or update.
+    BatchUpdateAttachmentsResponse:
+      type: object
+      description: Response for a batch update operation.
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchUpdateAttachmentsResponse.BatchUpdateIndividualResponse'
+          description: Per-entity results for processed envelopes.
+      required:
+      - responses
+    BatchUpdateAttachmentsResponse.BatchUpdateIndividualResponse:
+      type: object
+      description: |-
+        Per-entity result for a batch update operation.
+
+        Exactly one of `success`, `error` must be present (result).
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/AttachmentKey'
+          description: The compound key identifying this result.
+        success:
+          allOf:
+          - $ref: '#/components/schemas/Empty'
+          description: Success marker. Does not return the attachment.
+        error:
+          allOf:
+          - $ref: '#/components/schemas/Status'
+          description: Error details on failure.
+      required:
+      - key
+      allOf:
+      - not:
+          required:
+          - success
+          - error
+      - oneOf:
+        - required:
+          - success
+        - required:
+          - error
+    Empty:
+      type: object
+      description: An empty object.
+      maxProperties: 0
+    ExternalReferenceEntityType:
+      type: string
+      description: |-
+        The type of entity associated with the attachment.
+
+        Values:
+        - `APPLICATION`: Represents an attachment associated with a job application.
+      enum:
+      - UNKNOWN
+      - APPLICATION
+    FileType:
+      type: string
+      description: |-
+        The file type of an attachment.
+
+        Values:
+        - `TXT`: Plain text file.
+        - `DOC`: Microsoft Word legacy binary document.
+        - `DOCX`: Microsoft Word Open XML document.
+        - `PDF`: Portable Document Format file.
+      enum:
+      - UNKNOWN
+      - TXT
+      - DOC
+      - DOCX
+      - PDF
+    Status:
+      type: object
+      description: 'An individual entry failure, not the whole-request HTTP error envelope. Updates use 3 (INVALID_ARGUMENT) and 13 (INTERNAL); deletes also use 14 (UNAVAILABLE). Fix code 3 before resending that entry; resend entries with 13 or 14 later with backoff. Deleting a missing attachment returns success, not code 5 (NOT_FOUND). A fabricated file reference can fail deletion repeatedly with code 13. `message` is developer-facing English text; do not match its exact wording. The public entry error projection exposes only `code` and `message`; no typed details are promised.'
+      properties:
+        code:
+          type: integer
+          format: int32
+          description: Canonical gRPC status code, not an HTTP status. Updates use 3 (INVALID_ARGUMENT) and 13 (INTERNAL); deletes also use 14 (UNAVAILABLE).
+        message:
+          type: string
+          description: Developer-facing error message, in English.
+      required:
+      - code
+      - message
+    AttachmentKey_Request_attachments_batchDeleteAttachments:
+      type: object
+      description: Required compound key for an application attachment. All keys in one call must use the same organization, connected to the caller's application. Send each key once.
+      properties:
+        externalReferenceEntityId:
+          type: string
+          pattern: '\S'
+          description: Identifier assigned by your system to the associated application. Cannot be blank.
+          example: application-001
+        integrationContext:
+          type: string
+          description: Organization that owns the attachment, in the form urn:li:organization:{id}.
+          example: urn:li:organization:123456
+        externalAttachmentId:
+          type: string
+          pattern: '\S'
+          maxLength: 50
+          description: Identifier assigned by your system to the attachment. Provide a nonempty identifier of at most 50 characters, unchanged from REST.li. Overlength validation is not consistently enforced; do not rely on acceptance.
+          example: attachment-001
+        externalReferenceEntityType:
+          allOf:
+          - $ref: '#/components/schemas/ExternalReferenceEntityType'
+          - type: string
+            enum:
+            - APPLICATION
+          description: Type of associated entity. Use APPLICATION.
+          example: APPLICATION
+        attachmentType:
+          allOf:
+          - $ref: '#/components/schemas/AttachmentType'
+          - type: string
+            enum:
+            - RESUME
+          description: Type of attachment. Provide RESUME.
+          example: RESUME
+      required:
+      - externalReferenceEntityId
+      - externalAttachmentId
+      - integrationContext
+      - externalReferenceEntityType
+      - attachmentType
+    AttachmentKey_Request_attachments_batchUpdateAttachments:
+      type: object
+      description: Required compound key for an application attachment. All keys in one call must use the same organization, connected to the caller's application. Send each key once.
+      properties:
+        externalReferenceEntityId:
+          type: string
+          pattern: '\S'
+          description: Identifier assigned by your system to the associated application. Cannot be blank.
+          example: application-001
+        integrationContext:
+          type: string
+          description: Organization that owns the attachment, in the form urn:li:organization:{id}.
+          example: urn:li:organization:123456
+        externalAttachmentId:
+          type: string
+          pattern: '\S'
+          maxLength: 50
+          description: Identifier assigned by your system to the attachment. Provide a nonempty identifier of at most 50 characters, unchanged from REST.li. Overlength validation is not consistently enforced; do not rely on acceptance.
+          example: attachment-001
+        externalReferenceEntityType:
+          allOf:
+          - $ref: '#/components/schemas/ExternalReferenceEntityType'
+          - type: string
+            enum:
+            - APPLICATION
+          description: Type of associated entity. Use APPLICATION.
+          example: APPLICATION
+        attachmentType:
+          allOf:
+          - $ref: '#/components/schemas/AttachmentType'
+          - type: string
+            enum:
+            - RESUME
+          description: Type of attachment. Provide RESUME.
+          example: RESUME
+      required:
+      - externalReferenceEntityId
+      - externalAttachmentId
+      - integrationContext
+      - externalReferenceEntityType
+      - attachmentType
+    Attachment_Request_attachments_batchUpdateAttachments:
+      type: object
+      description: Attachment metadata and a reference to a previously uploaded file. Identifying fields belong in the compound key. No binary content is carried in this object.
+      properties:
+        externalFileName:
+          type: string
+          pattern: '\S'
+          description: Required original file name provided by your system. Cannot be blank.
+          example: resume.pdf
+        fileType:
+          allOf:
+          - $ref: '#/components/schemas/FileType'
+          - type: string
+            enum:
+            - PDF
+            - DOC
+            - DOCX
+            - TXT
+          description: Required document format. PDF, DOC, DOCX and TXT are the partner request values, in uppercase. Do not send UNKNOWN.
+          example: PDF
+        internalAttachmentUrn:
+          type: string
+          description: Required Ambry URN of a previously uploaded LinkedIn file, sent as a string in the form urn:li:ambryBlob:{id}, the same value REST.li takes. A value that is not an Ambry URN fails the whole request. Use a reference from the upload workflow; deleting an attachment whose reference didn't come from it can fail repeatedly with code 13.
+          example: 'urn:li:ambryBlob:{blobId}'
+        externalCreatedAt:
+          oneOf:
+          - type: string
+            format: uint64
+            pattern: '^[0-9]+$'
+          - type: integer
+            format: uint64
+            minimum: 1
+          description: Required positive UTC epoch milliseconds, not in the future. Send a JSON integer or string of digits. Negative or nonnumeric values fail the whole request with 400; zero fails the entry with code 3.
+          example: '1757552826000'
+        externalLastModifiedAt:
+          oneOf:
+          - type: string
+            format: uint64
+            pattern: '^[0-9]+$'
+          - type: integer
+            format: uint64
+            minimum: 1
+          description: Required positive UTC epoch milliseconds, not in the future or earlier than externalCreatedAt. Send a JSON integer or string of digits. Negative or nonnumeric values fail the whole request with 400; zero or reversed ordering fails the entry with code 3.
+          example: '1757552826000'
+      required:
+      - externalFileName
+      - fileType
+      - internalAttachmentUrn
+      - externalCreatedAt
+      - externalLastModifiedAt
+    BatchDeleteAttachmentsRequest_Request_attachments_batchDeleteAttachments:
+      type: object
+      description: Request to batch delete attachments.
+      properties:
+        keys:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/AttachmentKey_Request_attachments_batchDeleteAttachments'
+          description: Required list of at most 100 compound keys. Send each key once. An empty array deletes nothing and returns no results.
+      required:
+      - keys
+    BatchUpdateAttachmentsRequest.Envelope_Request_attachments_batchUpdateAttachments:
+      type: object
+      description: A single envelope in a batch update request, pairing a compound key with the attachment data.
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/AttachmentKey_Request_attachments_batchUpdateAttachments'
+          description: The compound key identifying this attachment.
+        value:
+          allOf:
+          - $ref: '#/components/schemas/Attachment_Request_attachments_batchUpdateAttachments'
+          description: The attachment data to create or update.
+      required:
+      - key
+      - value
+    BatchUpdateAttachmentsRequest_Request_attachments_batchUpdateAttachments:
+      type: object
+      description: Request to batch create/update attachments.
+      properties:
+        envelopes:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/BatchUpdateAttachmentsRequest.Envelope_Request_attachments_batchUpdateAttachments'
+          description: Required list of at most 100 envelopes. Send each key once. An empty array writes nothing and returns no results.
+      required:
+      - envelopes

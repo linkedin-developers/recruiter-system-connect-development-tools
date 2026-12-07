@@ -1,0 +1,577 @@
+openapi: 3.0.3
+info:
+  title: LinkedIn Talent Solutions APIs
+  version: '202611'
+servers:
+- url: https://api.linkedin.com
+security:
+- oauth2: []
+tags:
+- name: jobRequisitionStages
+  description: Supports batch update (create/update) and batch delete operations.
+paths:
+  /rest/jobRequisitionStages:batchDelete:
+    post:
+      operationId: batchDeleteJobRequisitionStages
+      summary: Deletes job requisition stages in bulk.
+      tags:
+      - jobRequisitionStages
+      description: |-
+        Deletes job requisition stages in bulk.
+        A successful entry acknowledges the delete operation; it is not proof of physical erasure of every stored or downstream copy.
+        Send each key only once per batch, and use keys for one organization.
+
+        ## Error handling
+
+        A batch can return HTTP `200` even when individual entries fail. Inspect every item in `responses`, match it by `key`, and handle its `error` separately from an HTTP failure. An entry's numeric `code` is not an HTTP status.
+
+        | HTTP status | Failure scope | Entry code | Message or condition | Cause | Corrective action |
+        |---|---|---|---|---|---|
+        |400|Whole request|Not applicable|Invalid request|The body is invalid JSON, a field has the wrong type, the batch exceeds 100 items, a key is incomplete or invalid, or keys belong to different organizations.|Fix the request before resending. Nothing in the batch was written.|
+        |401 or 403|Whole request|Not applicable|Authentication or permission failure|The token is missing or invalid, or the application lacks permission.|Fix authentication or permissions before resending.|
+        |500, 503, or 504|Whole request|Not applicable|Server error, unavailability, or timeout|The outcome is unknown for every key in the batch.|Retry the delete for every affected key with backoff.|
+        |200|Individual entry|5 (NOT_FOUND)|Stage not found|The stage does not exist or a previous request already deleted it.|No further delete is needed for that key.|
+
+        ### Error response examples
+
+        A malformed key fails the whole request with HTTP `400`, not a per-entry error. A repeated delete can return entry code `5` (`NOT_FOUND`).
+
+        Whole-request failures have no responses array. Errors use application/json with a numeric HTTP status and message. Act on HTTP status, not message text; rare failures can return a different body. No Retry-After header is sent.
+
+        ### Recovery
+
+        Fix HTTP `400`, `401`, and `403` failures before resending. After HTTP `500`, `503`, `504`, or a dropped connection, retry the delete for every affected key with backoff. If an entry returns code `5` (`NOT_FOUND`), no further delete is needed for that key. There is no public read endpoint, idempotency key, automatic retry, or exactly-once guarantee.
+
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/BatchDeleteJobRequisitionStagesRequest'
+              - type: object
+                properties:
+                  keys:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/JobRequisitionStageKey'
+                    maxItems: 100
+            examples:
+              synthetic:
+                summary: Example request; replace placeholders before sending.
+                value:
+                  keys:
+                  - jobRequisitionId: '{jobRequisitionId}'
+                    integrationContext: urn:li:organization:123
+                    jobRequisitionStageId: '{jobRequisitionStageId}'
+      responses:
+        '200':
+          description: 'The batch was processed. Inspect each item in `responses`: `success` marks a completed entry and `error` describes an entry that failed. HTTP 200 does not mean every entry succeeded.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchDeleteJobRequisitionStagesResponse'
+              examples:
+                synthetic:
+                  summary: Example successful response.
+                  value:
+                    responses:
+                    - key:
+                        jobRequisitionId: '{jobRequisitionId}'
+                        integrationContext: urn:li:organization:123
+                        jobRequisitionStageId: '{jobRequisitionStageId}'
+                      success: {}
+        '400':
+          description: Invalid JSON, wrong field type, more than 100 keys, an incomplete or invalid key, or keys from different organizations. Nothing is written. Fix the request before resending. JSON errors contain numeric HTTP status and message; do not parse message text.
+        '401':
+          description: Missing or invalid access token. Fix authentication before resending.
+        '403':
+          description: The application lacks permission. Fix permissions before resending.
+        '500':
+          description: Server error with an unknown outcome. Retry the delete for every affected key with backoff. If an entry returns code 5, no further delete is needed for that key.
+        '503':
+          description: Backend unavailability with an unknown outcome. Retry the delete for every affected key with backoff. If an entry returns code 5, no further delete is needed for that key.
+        '504':
+          description: Timeout with an unknown outcome. Retry the delete for every affected key with backoff. If an entry returns code 5, no further delete is needed for that key.
+        default:
+          description: |-
+            A whole-request failure has no responses array. Errors use application/json with a numeric HTTP status and message. Act on HTTP status, not message text; rare failures can return a different body. No Retry-After header is sent.
+  /rest/jobRequisitionStages:batchUpdate:
+    post:
+      operationId: batchUpdateJobRequisitionStages
+      summary: Creates or updates job requisition stages in bulk (up to 100 per call).
+      tags:
+      - jobRequisitionStages
+      description: |-
+        Creates or updates job requisition stages in bulk (up to 100 per call).
+        Partners use this to sync stage data from their ATS to LinkedIn.
+        Send each key only once per batch, and use keys for one organization.
+        Create and update use the same omission rules. Each call replaces the stored stage. Omitted stageType stores UNKNOWN; omitted stageStatus stores ACTIVE, including when updating an inactive stage.
+
+        ## Error handling
+
+        A batch can return HTTP `200` even when individual entries fail. Inspect every item in `responses`, match it by `key`, and handle its `error` separately from an HTTP failure. An entry's numeric `code` is not an HTTP status.
+
+        | HTTP status | Failure scope | Entry code | Message or condition | Cause | Corrective action |
+        |---|---|---|---|---|---|
+        |400|Whole request|Not applicable|Invalid request|The body is invalid JSON, a field has the wrong type, the batch exceeds 100 items, a key is incomplete or invalid, or keys belong to different organizations.|Fix the request before resending. Nothing in the batch was written.|
+        |401 or 403|Whole request|Not applicable|Authentication or permission failure|The token is missing or invalid, or the application lacks permission.|Fix authentication or permissions before resending.|
+        |500, 503, or 504|Whole request|Not applicable|Server error, unavailability, or timeout|The outcome is unknown for every key in the batch.|Resend the latest stage data for every affected key with backoff.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|Missing or blank stage name|envelopes[].value.stageName was omitted, empty, or whitespace-only.|Provide a nonblank stageName. Other entries continue in an HTTP 200 response.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|`stageOrder is required`|envelopes[].value.stageOrder was omitted.|Provide stageOrder. An explicit zero is present and is not the same as omitting the field.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|`externalCreatedAt is required`|envelopes[].value.externalCreatedAt was omitted.|Provide the source-system creation timestamp in UTC epoch milliseconds as a JSON number or decimal string.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|`externalLastModifiedAt is required`|envelopes[].value.externalLastModifiedAt was omitted.|Provide the source-system last-modified timestamp in UTC epoch milliseconds as a JSON number or decimal string.|
+        |400|Whole request|Not applicable|Unsupported enum value|The stageType or stageStatus value is unsupported, uses different capitalization, or is UNKNOWN. Nothing in the batch is written.|Send a documented value exactly as listed. To leave the stage type unset, omit stageType.|
+
+        ### Error response examples
+
+        Under the HTTP `200` response, select a validation-error example to see a failed entry's JSON structure. Message text can include an input index and key; do not use exact text as a stable error identifier.
+
+        Whole-request failures have no responses array. Errors use application/json with a numeric HTTP status and message. Act on HTTP status, not message text; rare failures can return a different body. No Retry-After header is sent.
+
+        ### Recovery
+
+        Correct invalid entries before resubmitting them; do not resend entries already reported successful. Fix HTTP `400`, `401`, and `403` failures before resending. After HTTP `500`, `503`, `504`, or a dropped connection, resend the latest data for every affected key with backoff. Do not resend an older stage version after a newer one. There is no public read endpoint, idempotency key, automatic retry, or exactly-once guarantee.
+
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/BatchUpdateJobRequisitionStagesRequest'
+              - type: object
+                properties:
+                  envelopes:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/BatchUpdateJobRequisitionStagesRequest.Envelope'
+                    maxItems: 100
+            examples:
+              synthetic:
+                summary: Example request; replace placeholders before sending.
+                value:
+                  envelopes:
+                  - key:
+                      jobRequisitionId: '{jobRequisitionId}'
+                      integrationContext: urn:li:organization:123
+                      jobRequisitionStageId: '{jobRequisitionStageId}'
+                    value:
+                      stageName: '{stageName}'
+                      stageType: PRE_APPLICATION
+                      stageStatus: ACTIVE
+                      stageOrder: 0
+                      externalCreatedAt: '1767225600000'
+                      externalLastModifiedAt: '1767312000000'
+      responses:
+        '200':
+          description: |-
+            The batch was processed. Inspect each item in `responses`: `success` marks a completed entry and `error` describes an entry that failed. HTTP 200 does not mean every entry succeeded.
+
+            These validation failures affect an individual entry, not the HTTP status. Codes in this table are canonical status codes, not HTTP statuses. Correct that entry and resubmit it; do not resend entries already reported successful. Other entries can succeed in the same batch.
+
+            Entry messages can prefix the validation message with the input index and key. The table shows known validation causes, not an exhaustive error list. Do not match message text as a stable error identifier.
+
+            | Failure scope | Error or condition | Why it happens | What to do |
+            |---|---|---|---|
+            |Entry: code 3 (INVALID_ARGUMENT)|Missing or blank stage name|envelopes[].value.stageName was omitted, empty, or whitespace-only.|Provide a nonblank stageName and resend only the failed entry. Other entries continue in an HTTP 200 response.|
+            |Entry: code 3 (INVALID_ARGUMENT)|Missing stage order<br/>`stageOrder is required`|envelopes[].value.stageOrder was omitted.|Provide stageOrder. An explicit zero is present and is not the same as omitting the field.|
+            |Entry: code 3 (INVALID_ARGUMENT)|Missing creation timestamp<br/>`externalCreatedAt is required`|envelopes[].value.externalCreatedAt was omitted.|Provide the source-system creation timestamp in UTC epoch milliseconds as a JSON number or decimal string.|
+            |Entry: code 3 (INVALID_ARGUMENT)|Missing modification timestamp<br/>`externalLastModifiedAt is required`|envelopes[].value.externalLastModifiedAt was omitted.|Provide the source-system last-modified timestamp in UTC epoch milliseconds as a JSON number or decimal string.|
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchUpdateJobRequisitionStagesResponse'
+              examples:
+                synthetic:
+                  summary: Example successful response.
+                  value:
+                    responses:
+                    - key:
+                        jobRequisitionId: '{jobRequisitionId}'
+                        integrationContext: urn:li:organization:123
+                        jobRequisitionStageId: '{jobRequisitionStageId}'
+                      success: {}
+                syntheticMixed:
+                  summary: Example mixed result illustrating Missing stage name.
+                  value:
+                    responses:
+                    - key:
+                        jobRequisitionId: '{jobRequisitionId}'
+                        integrationContext: urn:li:organization:123
+                        jobRequisitionStageId: '{jobRequisitionStageId}'
+                      success: {}
+                    - key:
+                        jobRequisitionId: '{failed_jobRequisitionId}'
+                        integrationContext: urn:li:organization:123
+                        jobRequisitionStageId: '{failed_jobRequisitionStageId}'
+                      error:
+                        code: 3
+                        message: 'Entry at index 1 (jobRequisitionId="{failed_jobRequisitionId}", jobRequisitionStageId="{failed_jobRequisitionStageId}"): stageName is required'
+                validationError3:
+                  summary: Missing or blank stage name (example)
+                  description: |-
+                    When: envelopes[].value.stageName was omitted, empty, or whitespace-only.
+
+                    Action: Provide a nonblank stageName and resend only the failed entry.
+
+                    HTTP 200 contains a failed entry, not a whole-request HTTP error.
+
+                    This example shows an omitted name. Empty or whitespace-only names return the same code with different message text.
+                  value:
+                    responses:
+                    - key:
+                        jobRequisitionId: '{failed_jobRequisitionId}'
+                        integrationContext: urn:li:organization:123
+                        jobRequisitionStageId: '{failed_jobRequisitionStageId}'
+                      error:
+                        code: 3
+                        message: 'Entry at index 0 (jobRequisitionId="{failed_jobRequisitionId}", jobRequisitionStageId="{failed_jobRequisitionStageId}"): stageName is required'
+                validationError4:
+                  summary: Missing stage order (example)
+                  description: |-
+                    When: envelopes[].value.stageOrder was omitted.
+
+                    Action: Provide stageOrder. An explicit zero is present and is not the same as omitting the field.
+
+                    HTTP 200 contains a failed entry, not a whole-request HTTP error.
+                  value:
+                    responses:
+                    - key:
+                        jobRequisitionId: '{failed_jobRequisitionId}'
+                        integrationContext: urn:li:organization:123
+                        jobRequisitionStageId: '{failed_jobRequisitionStageId}'
+                      error:
+                        code: 3
+                        message: 'Entry at index 0 (jobRequisitionId="{failed_jobRequisitionId}", jobRequisitionStageId="{failed_jobRequisitionStageId}"): stageOrder is required'
+                validationError5:
+                  summary: Missing creation timestamp (example)
+                  description: |-
+                    When: envelopes[].value.externalCreatedAt was omitted.
+
+                    Action: Provide the source-system creation timestamp in UTC epoch milliseconds as a JSON number or decimal string.
+
+                    HTTP 200 contains a failed entry, not a whole-request HTTP error.
+                  value:
+                    responses:
+                    - key:
+                        jobRequisitionId: '{failed_jobRequisitionId}'
+                        integrationContext: urn:li:organization:123
+                        jobRequisitionStageId: '{failed_jobRequisitionStageId}'
+                      error:
+                        code: 3
+                        message: 'Entry at index 0 (jobRequisitionId="{failed_jobRequisitionId}", jobRequisitionStageId="{failed_jobRequisitionStageId}"): externalCreatedAt is required'
+                validationError6:
+                  summary: Missing modification timestamp (example)
+                  description: |-
+                    When: envelopes[].value.externalLastModifiedAt was omitted.
+
+                    Action: Provide the source-system last-modified timestamp in UTC epoch milliseconds as a JSON number or decimal string.
+
+                    HTTP 200 contains a failed entry, not a whole-request HTTP error.
+                  value:
+                    responses:
+                    - key:
+                        jobRequisitionId: '{failed_jobRequisitionId}'
+                        integrationContext: urn:li:organization:123
+                        jobRequisitionStageId: '{failed_jobRequisitionStageId}'
+                      error:
+                        code: 3
+                        message: 'Entry at index 0 (jobRequisitionId="{failed_jobRequisitionId}", jobRequisitionStageId="{failed_jobRequisitionStageId}"): externalLastModifiedAt is required'
+        '400':
+          description: Invalid JSON, wrong field type, an unsupported or incorrectly capitalized stage enum (including UNKNOWN), more than 100 envelopes, an incomplete or invalid key, or keys from different organizations. Nothing is written. Fix the request before resending. JSON errors contain numeric HTTP status and message; do not parse message text.
+        '401':
+          description: Missing or invalid access token. Fix authentication before resending.
+        '403':
+          description: The application lacks permission. Fix permissions before resending.
+        '500':
+          description: Server error with an unknown outcome. Resend the latest data for every affected key with backoff, never an older stage version after a newer one.
+        '503':
+          description: Backend unavailability with an unknown outcome. Resend the latest data for every affected key with backoff, never an older stage version after a newer one.
+        '504':
+          description: Timeout with an unknown outcome. Resend the latest data for every affected key with backoff, never an older stage version after a newer one.
+        default:
+          description: |-
+            A whole-request failure has no responses array. Errors use application/json with a numeric HTTP status and message. Act on HTTP status, not message text; rare failures can return a different body. No Retry-After header is sent.
+components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://www.linkedin.com/oauth/v2/accessToken
+          scopes: {}
+  parameters:
+    LinkedInVersion:
+      name: LinkedIn-Version
+      in: header
+      required: true
+      description: |-
+        API version in yyyyMM (or yyyyMM.pp) format: 202611 or later, until this contract changes.
+
+        Minimum API version: 202611.
+      schema:
+        type: string
+        pattern: ^\d{6}(\.\d{2})?$
+        example: '202611'
+    RestliProtocolVersion:
+      name: X-Restli-Protocol-Version
+      in: header
+      required: false
+      schema:
+        type: string
+        enum:
+        - 2.0.0
+  schemas:
+    Any:
+      type: object
+      properties:
+        '@type':
+          type: string
+      additionalProperties: true
+      description: A typed payload identified by @type.
+    BatchDeleteJobRequisitionStagesRequest:
+      type: object
+      description: Request to batch delete job requisition stages.
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobRequisitionStageKey'
+          description: List of compound keys identifying job requisition stages to delete. An empty list deletes nothing and returns no results.
+      required:
+      - keys
+    BatchDeleteJobRequisitionStagesResponse:
+      type: object
+      description: Response for a batch delete operation.
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchDeleteJobRequisitionStagesResponse.BatchDeleteIndividualResponse'
+          description: Results for stages in the delete request.
+    BatchDeleteJobRequisitionStagesResponse.BatchDeleteIndividualResponse:
+      type: object
+      description: |-
+        Result for one stage in a batch delete operation.
+
+        Exactly one of `success`, `error` must be present (result).
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/JobRequisitionStageKey'
+          description: The compound key identifying this result.
+        success:
+          allOf:
+          - $ref: '#/components/schemas/Empty'
+          description: Success marker. The response does not return the stage.
+        error:
+          allOf:
+          - $ref: '#/components/schemas/Status'
+          description: Error details on failure.
+      required:
+      - key
+      allOf:
+      - not:
+          required:
+          - success
+          - error
+      - oneOf:
+        - required:
+          - success
+        - required:
+          - error
+    BatchUpdateJobRequisitionStagesRequest:
+      type: object
+      description: Request to batch create/update job requisition stages.
+      properties:
+        envelopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchUpdateJobRequisitionStagesRequest.Envelope'
+          description: List of job requisition stage envelopes to create or update. Maximum 100 per call. An empty list writes nothing and returns no results.
+      required:
+      - envelopes
+    BatchUpdateJobRequisitionStagesRequest.Envelope:
+      type: object
+      description: A single envelope in a batch update request, pairing a compound key with the stage data.
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/JobRequisitionStageKey'
+          description: The compound key identifying this job requisition stage.
+        value:
+          allOf:
+          - $ref: '#/components/schemas/JobRequisitionStage'
+          description: The job requisition stage data to create or update.
+      required:
+      - key
+      - value
+    BatchUpdateJobRequisitionStagesResponse:
+      type: object
+      description: Response for a batch update operation.
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchUpdateJobRequisitionStagesResponse.BatchUpdateIndividualResponse'
+          description: Results for stages in the processed update envelopes.
+    BatchUpdateJobRequisitionStagesResponse.BatchUpdateIndividualResponse:
+      type: object
+      description: |-
+        Result for one stage in a batch update operation.
+
+        Exactly one of `success`, `error` must be present (result).
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/JobRequisitionStageKey'
+          description: The compound key identifying this result.
+        success:
+          allOf:
+          - $ref: '#/components/schemas/Empty'
+          description: |-
+            Success marker. The response does not return the stage or its stored field values.
+        error:
+          allOf:
+          - $ref: '#/components/schemas/Status'
+          description: Error details on failure.
+      required:
+      - key
+      allOf:
+      - not:
+          required:
+          - success
+          - error
+      - oneOf:
+        - required:
+          - success
+        - required:
+          - error
+    Empty:
+      type: object
+      description: An empty object.
+    JobRequisitionStage:
+      type: object
+      description: Represents a stage in a job requisition's pipeline. Each update replaces the stored stage; send current values to retain them.
+      properties:
+        stageName:
+          type: string
+          minLength: 1
+          pattern: '\S'
+          description: Human-readable name of the stage. Required and nonblank. Omitted, empty, or whitespace-only values fail the entry with code 3; other entries continue in HTTP 200.
+        stageType:
+          allOf:
+          - $ref: '#/components/schemas/StageType'
+          description: Type of stage, such as SCREEN, INTERVIEW, or OFFER. Omission stores UNKNOWN. Do not send UNKNOWN, unsupported values, or different capitalization; the whole request fails with HTTP 400. Each update replaces the stored stage, so send the current type on every update to retain it.
+        stageStatus:
+          allOf:
+          - $ref: '#/components/schemas/StageStatus'
+          - type: string
+            enum:
+            - ACTIVE
+            - INACTIVE
+          description: Status of the stage. Omission stores ACTIVE. Each update replaces the stored stage, so omitting the status makes an inactive stage active again. Use ACTIVE or INACTIVE exactly as listed; UNKNOWN, unsupported values, and different capitalization fail the whole request with HTTP 400.
+          default: ACTIVE
+        stageOrder:
+          type: integer
+          format: int32
+          description: Order of the stage in the requisition's pipeline. Required.
+        externalCreatedAt:
+          oneOf:
+          - type: integer
+            format: int64
+          - type: string
+            format: uint64
+          description: Time at which the stage was created in the partner system, in UTC epoch milliseconds. Should not be a future time. Send a JSON number or decimal string. Required.
+          example: '1767225600000'
+        externalLastModifiedAt:
+          oneOf:
+          - type: integer
+            format: int64
+          - type: string
+            format: uint64
+          description: Time at which the stage was last modified in the partner system, in UTC epoch milliseconds. Should not be a future time. Send a JSON number or decimal string. Required.
+          example: '1767312000000'
+      required:
+      - stageName
+      - stageOrder
+      - externalCreatedAt
+      - externalLastModifiedAt
+    JobRequisitionStageKey:
+      type: object
+      description: |-
+        Compound key for identifying a job requisition stage.
+        Combination of (job requisition id, organization URN, stage id) uniquely identifies a stage.
+      properties:
+        jobRequisitionId:
+          type: string
+          description: The unique identifier of the job requisition in the partner ATS (maximum 100 characters).
+        integrationContext:
+          type: string
+          description: The organization URN in the format "urn:li:organization:{id}".
+          example: urn:li:organization:123
+        jobRequisitionStageId:
+          type: string
+          description: The unique identifier of the stage in the partner ATS (maximum 50 characters).
+      required:
+      - jobRequisitionId
+      - integrationContext
+      - jobRequisitionStageId
+    StageStatus:
+      type: string
+      description: |-
+        Current status of a stage in the job requisition pipeline.
+
+        Values:
+        - `ACTIVE`: Stage is active (in use).
+        - `INACTIVE`: Stage is inactive (soft-deleted by the partner).
+      enum:
+      - ACTIVE
+      - INACTIVE
+    StageType:
+      type: string
+      description: |-
+        Type of a stage in the job requisition pipeline.
+
+        Values:
+        - `PRE_APPLICATION`: Pre-application stage (before formal application).
+        - `CONTACTED`: Candidate has been contacted by the recruiter.
+        - `APPLIED`: Candidate has applied to the requisition.
+        - `SCREEN`: Initial screening stage (e.g., recruiter screen, phone screen).
+        - `INTERVIEW`: Interview stage.
+        - `REFERENCE_CHECK`: Reference-check stage.
+        - `OFFER`: Offer extended to the candidate.
+        - `PRE_HIRE`: Pre-hire stage (post-offer, pre-onboarding).
+        - `HIRED`: Candidate has been hired.
+        - `DISPOSITIONED`: Candidate has been dispositioned (e.g., rejected, withdrawn).
+        - `SHORTLISTED`: Candidate has been shortlisted.
+        - `HIRING_MANAGER_REVIEW`: Hiring-manager review stage.
+      enum:
+      - PRE_APPLICATION
+      - CONTACTED
+      - APPLIED
+      - SCREEN
+      - INTERVIEW
+      - REFERENCE_CHECK
+      - OFFER
+      - PRE_HIRE
+      - HIRED
+      - DISPOSITIONED
+      - SHORTLISTED
+      - HIRING_MANAGER_REVIEW
+    Status:
+      type: object
+      description: 'An individual entry failure, not a whole-request HTTP error. Code 3 means INVALID_ARGUMENT; correct the entry. Code 5 means NOT_FOUND on delete; no further delete is needed. Both operations can return 2 (UNKNOWN), 8 (RESOURCE_EXHAUSTED), or 13 (INTERNAL): the stage was not saved or deleted. Storage failures use 2 or 8, not requisition code 13. Resend the latest data with backoff and contact support for persistent failures. Handle unexpected codes the same way. The error contains only code and message; do not match exact message text.'
+      properties:
+        code:
+          type: integer
+          format: int32
+          description: A gRPC status code (for example 3 = INVALID_ARGUMENT, 5 = NOT_FOUND), not an HTTP status.
+        message:
+          type: string
+          description: Developer-facing error message, in English.

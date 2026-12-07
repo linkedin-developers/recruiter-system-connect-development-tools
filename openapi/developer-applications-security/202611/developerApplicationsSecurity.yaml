@@ -1,0 +1,198 @@
+openapi: 3.0.3
+info:
+  title: LinkedIn Developer Applications Security API
+  version: '202611'
+servers:
+- url: https://api.linkedin.com
+security:
+- bearerAuth: []
+tags:
+- name: developerApplicationsSecurity
+  description: Roll and remove the client secrets of the calling application, its child applications, and the secret that its child applications share.
+paths:
+  /rest/developerApplicationsSecurity:rollDeveloperApplicationSecret:
+    post:
+      operationId: rollDeveloperApplicationSecret
+      summary: Roll an application secret.
+      tags:
+      - developerApplicationsSecurity
+      description: |-
+        Creates a new client secret for the calling application, or for a child application of the calling parent application when `childDeveloperApplication` is set. The roll fails if the application already has two secrets or uses a shared secret.
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RollDeveloperApplicationSecretRequest'
+            examples:
+              callingApplication:
+                summary: Roll the secret of the calling application.
+                value: {}
+              childApplication:
+                summary: Roll the secret of a child application.
+                value:
+                  childDeveloperApplication: urn:li:developerApplication:{child_application_id}
+      responses:
+        '200':
+          description: The new client secret.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientSecretResponse'
+        default:
+          description: The request failed. Don't infer the error response or retry behavior from the success schema.
+  /rest/developerApplicationsSecurity:removeDeveloperApplicationSecret:
+    post:
+      operationId: removeDeveloperApplicationSecret
+      summary: Remove an application secret.
+      tags:
+      - developerApplicationsSecurity
+      description: |-
+        Removes one client secret from the calling application, or from a child application of the calling parent application when `childDeveloperApplication` is set. The remove fails if the application has only one secret.
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RemoveDeveloperApplicationSecretRequest'
+            examples:
+              example:
+                summary: Remove a secret from a child application.
+                value:
+                  childDeveloperApplication: urn:li:developerApplication:{child_application_id}
+                  secret: '{secret_to_remove}'
+      responses:
+        '200':
+          description: The secret was removed. The response body has no fields.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmptyResponse'
+        default:
+          description: The request failed. Don't infer the error response or retry behavior from the success schema.
+  /rest/developerApplicationsSecurity:rollSharedChildApplicationSecret:
+    post:
+      operationId: rollSharedChildApplicationSecret
+      summary: Roll the shared child application secret.
+      tags:
+      - developerApplicationsSecurity
+      description: |-
+        Creates a new client secret that all child applications of the calling parent application share. The roll fails if the child applications don't share a secret or already have two shared secrets.
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyRequest'
+            examples:
+              example:
+                summary: Example request model.
+                value: {}
+      responses:
+        '200':
+          description: The new shared client secret.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientSecretResponse'
+        default:
+          description: The request failed. Don't infer the error response or retry behavior from the success schema.
+  /rest/developerApplicationsSecurity:removeSharedChildApplicationSecret:
+    post:
+      operationId: removeSharedChildApplicationSecret
+      summary: Remove a shared child application secret.
+      tags:
+      - developerApplicationsSecurity
+      description: |-
+        Removes one shared client secret from the child applications of the calling parent application. The remove fails if only one shared secret remains.
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RemoveSharedChildApplicationSecretRequest'
+            examples:
+              example:
+                summary: Example request model.
+                value:
+                  secret: '{secret_to_remove}'
+      responses:
+        '200':
+          description: The shared secret was removed. The response body has no fields.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmptyResponse'
+        default:
+          description: The request failed. Don't infer the error response or retry behavior from the success schema.
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: OAuth 2.0 bearer access token issued for the calling parent developer application.
+  parameters:
+    LinkedInVersion:
+      name: LinkedIn-Version
+      in: header
+      required: true
+      description: LinkedIn API version in YYYYMM format (for example, `202611`).
+      schema:
+        type: string
+        pattern: ^\d{6}(\.\d{2})?$
+        example: '202611'
+  schemas:
+    RollDeveloperApplicationSecretRequest:
+      type: object
+      properties:
+        childDeveloperApplication:
+          type: string
+          description: The URN of a child application owned by the calling parent application, in the form `urn:li:developerApplication:{child_application_id}`. The child application must not use a shared secret. Omit to roll the secret of the calling application. A blank value is treated as omitted.
+    RemoveDeveloperApplicationSecretRequest:
+      type: object
+      required:
+      - secret
+      properties:
+        secret:
+          type: string
+          minLength: 1
+          description: The client secret to remove. It can't be blank.
+        childDeveloperApplication:
+          type: string
+          description: The URN of a child application owned by the calling parent application, in the form `urn:li:developerApplication:{child_application_id}`. Omit to remove a secret from the calling application. A blank value is treated as omitted.
+    RemoveSharedChildApplicationSecretRequest:
+      type: object
+      required:
+      - secret
+      properties:
+        secret:
+          type: string
+          minLength: 1
+          description: The shared client secret to remove. It can't be blank.
+    EmptyRequest:
+      type: object
+      description: An empty JSON object.
+    ClientSecretResponse:
+      type: object
+      required:
+        - value
+      properties:
+        value:
+          type: object
+          required:
+            - client_secret
+          properties:
+            client_secret:
+              type: string
+              description: The new client secret. The response doesn't return the client ID.
+    EmptyResponse:
+      type: object
+      description: An empty JSON object.

@@ -1,0 +1,597 @@
+openapi: 3.0.3
+info:
+  title: LinkedIn Talent Solutions APIs
+  version: '202611'
+servers:
+- url: https://api.linkedin.com
+security:
+- oauth2: []
+tags:
+- name: exportedApplicationEvaluation
+  description: As a LinkedIn partner, retrieve an application evaluation using its notification identifier. API version 202611 supports both routes. The notification expiry field is expiresAt.
+paths:
+  /rest/exportedApplicationEvaluation/{key}:
+    get:
+      operationId: getExportedApplicationEvaluation
+      summary: Retrieve an exported application evaluation using its notification identifier in the URL path.
+      tags:
+      - exportedApplicationEvaluation
+      description: |-
+        Retrieve one evaluation using key in the URL path. The 200 response contains the evaluation in value.
+
+        Use a client-credentials access token for the application that received the notification. The identifier expires after 24 hours. Repeat reads are allowed until expiry. Send only Authorization and LinkedIn-Version: 202611; neither request needs Content-Type or X-Restli-Protocol-Version.
+
+        The examples show gateway and API error bodies. Both use the integer HTTP status. Gateway errors also include x-restli-gateway-error: true. Error responses use Content-Type: application/json and do not include grpc-status or grpc-message headers. In rare cases, an error can have a different body. Act on HTTP status; do not parse message text.
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          description: The notification identifier. Send it exactly as received, URL-encoded for its location. It must not be blank, expires 24 hours after the notification, and works only with a token for the application that received it.
+          pattern: \S
+        description: The notification identifier. Send it exactly as received, URL-encoded for its location. It must not be blank, expires 24 hours after the notification, and works only with a token for the application that received it.
+      responses:
+        '200':
+          description: The evaluation was retrieved successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetExportedApplicationEvaluationResponse'
+        '400':
+          description: The identifier is missing, blank or invalid, or the version header is missing or unsupported. Correct the request; do not retry unchanged. JSON error bodies follow the gateway or API shape described above.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ApiGatewayError'
+                - $ref: '#/components/schemas/ApiError'
+        '401':
+          description: The token is missing, invalid or expired, or the identifier belongs to a different application. Obtain a valid token for the receiving application. JSON error bodies follow the gateway or API shape described above.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ApiGatewayError'
+                - $ref: '#/components/schemas/ApiError'
+        '403':
+          description: The application lacks access. Do not retry; check access. JSON error bodies follow the gateway or API shape described above.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ApiGatewayError'
+                - $ref: '#/components/schemas/ApiError'
+        '404':
+          description: The evaluation is missing, expired or unavailable. Wait for the next notification. An unmatched URL also returns 404 with a JSON body, so the status alone does not distinguish it from a missing evaluation. JSON error bodies follow the gateway or API shape described above.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ApiGatewayError'
+                - $ref: '#/components/schemas/ApiError'
+        '426':
+          description: 'The version is missing or unsupported. Send LinkedIn-Version: 202611. JSON error bodies follow the gateway or API shape described above.'
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ApiGatewayError'
+                - $ref: '#/components/schemas/ApiError'
+        '429':
+          description: The application reached its daily request limit. Retry after the UTC daily reset. JSON error bodies follow the gateway or API shape described above.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ApiGatewayError'
+                - $ref: '#/components/schemas/ApiError'
+        '500':
+          description: An internal error occurred. Retry with exponential backoff. JSON error bodies follow the gateway or API shape described above.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ApiGatewayError'
+                - $ref: '#/components/schemas/ApiError'
+        '503':
+          description: The API is unavailable. Retry with exponential backoff. JSON error bodies follow the gateway or API shape described above.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ApiGatewayError'
+                - $ref: '#/components/schemas/ApiError'
+        '504':
+          description: The request timed out. Retry with exponential backoff. JSON error bodies follow the gateway or API shape described above.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ApiGatewayError'
+                - $ref: '#/components/schemas/ApiError'
+  /rest/exportedApplicationEvaluation:findByRequest:
+    get:
+      operationId: findByRequest
+      summary: Retrieve an exported application evaluation using the required requestId query parameter.
+      tags:
+      - exportedApplicationEvaluation
+      description: |-
+        Retrieve exactly one evaluation using requestId. Do not send paging parameters; they have no effect, and a bare start or count can be rejected with 400. The 200 response contains one evaluation in values. Paging always returns start 0, count 1, total 1, and an empty cacheKey.
+
+        Use a client-credentials access token for the application that received the notification. The identifier expires after 24 hours. Repeat reads are allowed until expiry. Send only Authorization and LinkedIn-Version: 202611; neither request needs Content-Type or X-Restli-Protocol-Version.
+
+        The examples show gateway and API error bodies. Both use the integer HTTP status. Gateway errors also include x-restli-gateway-error: true. Error responses use Content-Type: application/json and do not include grpc-status or grpc-message headers. In rare cases, an error can have a different body. Act on HTTP status; do not parse message text.
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      - name: requestId
+        in: query
+        required: true
+        schema:
+          type: string
+          description: The notification identifier. Send it exactly as received, URL-encoded for its location. It must not be blank, expires 24 hours after the notification, and works only with a token for the application that received it.
+          minLength: 1
+          example: '{requestId}'
+          pattern: \S
+        description: The notification identifier. Send it exactly as received, URL-encoded for its location. It must not be blank, expires 24 hours after the notification, and works only with a token for the application that received it.
+      responses:
+        '200':
+          description: The evaluation was retrieved successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindByRequestExportedApplicationEvaluationResponse'
+        '400':
+          description: The identifier is missing, blank or invalid, or the version header is missing or unsupported. Correct the request; do not retry unchanged. JSON error bodies follow the gateway or API shape described above.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ApiGatewayError'
+                - $ref: '#/components/schemas/ApiError'
+        '401':
+          description: The token is missing, invalid or expired, or the identifier belongs to a different application. Obtain a valid token for the receiving application. JSON error bodies follow the gateway or API shape described above.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ApiGatewayError'
+                - $ref: '#/components/schemas/ApiError'
+        '403':
+          description: The application lacks access. Do not retry; check access. JSON error bodies follow the gateway or API shape described above.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ApiGatewayError'
+                - $ref: '#/components/schemas/ApiError'
+        '404':
+          description: The evaluation is missing, expired or unavailable. Wait for the next notification. An unmatched URL also returns 404 with a JSON body, so the status alone does not distinguish it from a missing evaluation. JSON error bodies follow the gateway or API shape described above.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ApiGatewayError'
+                - $ref: '#/components/schemas/ApiError'
+        '426':
+          description: 'The version is missing or unsupported. Send LinkedIn-Version: 202611. JSON error bodies follow the gateway or API shape described above.'
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ApiGatewayError'
+                - $ref: '#/components/schemas/ApiError'
+        '429':
+          description: The application reached its daily request limit. Retry after the UTC daily reset. JSON error bodies follow the gateway or API shape described above.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ApiGatewayError'
+                - $ref: '#/components/schemas/ApiError'
+        '500':
+          description: An internal error occurred. Retry with exponential backoff. JSON error bodies follow the gateway or API shape described above.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ApiGatewayError'
+                - $ref: '#/components/schemas/ApiError'
+        '503':
+          description: The API is unavailable. Retry with exponential backoff. JSON error bodies follow the gateway or API shape described above.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ApiGatewayError'
+                - $ref: '#/components/schemas/ApiError'
+        '504':
+          description: The request timed out. Retry with exponential backoff. JSON error bodies follow the gateway or API shape described above.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/ApiGatewayError'
+                - $ref: '#/components/schemas/ApiError'
+components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://www.linkedin.com/oauth/v2/accessToken
+          scopes: {}
+  parameters:
+    LinkedInVersion:
+      name: LinkedIn-Version
+      in: header
+      required: true
+      description: The required REST API version. Send 202611.
+      schema:
+        type: string
+        pattern: ^\d{6}(\.\d{2})?$
+        example: '202611'
+  schemas:
+    ApplicationEvaluation:
+      type: object
+      description: Read-only evaluation of an application's fit against required and preferred job criteria.
+      properties:
+        evaluationClassification:
+          allOf:
+          - $ref: '#/components/schemas/CandidateClassification'
+          description: Overall fit of the candidate for the role. Required.
+        summary:
+          type: string
+          description: A summary of the candidate's evaluation. Required.
+        evaluatedAt:
+          type: string
+          format: uint64
+          description: Evaluation time in milliseconds since the Unix epoch (UTC), returned as a string of digits.
+        requiredCriteriaExplanations:
+          type: array
+          items:
+            $ref: '#/components/schemas/CandidateCriteriaExplanation'
+          description: The explanations for these qualifications. Always returned; an empty list is [].
+        preferredCriteriaExplanations:
+          type: array
+          items:
+            $ref: '#/components/schemas/CandidateCriteriaExplanation'
+          description: The explanations for these qualifications. Always returned; an empty list is [].
+        requiredCriteriaCount:
+          type: integer
+          format: int32
+          description: The number of required qualifications. Always returned, including zero.
+        requiredCriteriaMatchCount:
+          type: integer
+          format: int32
+          description: The number of required qualifications the candidate matches. Always returned, including zero.
+        preferredCriteriaCount:
+          type: integer
+          format: int32
+          description: The number of preferred qualifications. Always returned, including zero.
+        preferredCriteriaMatchCount:
+          type: integer
+          format: int32
+          description: The number of preferred qualifications the candidate matches. Always returned, including zero.
+        totalCriteriaCount:
+          type: integer
+          format: int32
+          description: The total number of qualifications. Always returned, including zero.
+        totalCriteriaMatchCount:
+          type: integer
+          format: int32
+          description: The total number of qualifications the candidate matches. Always returned, including zero.
+        evaluationProfileUrl:
+          type: string
+          description: Recruiter profile URL for the evaluation project, omitted when unavailable.
+      required:
+      - evaluationClassification
+      - summary
+      - evaluatedAt
+      - requiredCriteriaCount
+      - requiredCriteriaMatchCount
+      - preferredCriteriaCount
+      - preferredCriteriaMatchCount
+      - totalCriteriaCount
+      - totalCriteriaMatchCount
+      - requiredCriteriaExplanations
+      - preferredCriteriaExplanations
+    CandidateClassification:
+      type: string
+      description: The overall fit for the role. Enum values do not change from REST.li.
+      enum:
+      - UNKNOWN
+      - TOP_FIT
+      - MIGHT_BE_FIT
+      - MIGHT_NOT_BE_FIT
+    CandidateCriteriaExplanation:
+      type: object
+      description: Read-only explanation of the application's classification against one job criterion.
+      properties:
+        criteria:
+          type: string
+          description: The required or preferred job criterion this explanation is for. Required.
+        criteriaClassification:
+          type: string
+          description: Classification for this criterion, expressed as Meets, Does not meet or Unknown.
+          enum:
+          - Meets
+          - Does not meet
+          - Unknown
+        explanationSource:
+          type: string
+          description: The source, returned only for Meets when a source is available. ATS applies to RSC applications; CRM applies to Apply Connect applications.
+          enum:
+          - LinkedIn
+          - ATS
+          - CRM
+          - Unknown
+      required:
+      - criteria
+      - criteriaClassification
+      oneOf:
+      - properties:
+          criteriaClassification:
+            enum:
+            - Meets
+      - properties:
+          criteriaClassification:
+            enum:
+            - Does not meet
+            - Unknown
+        not:
+          required:
+          - explanationSource
+    ExportedApplicationEvaluation:
+      type: object
+      description: The returned application evaluation. It is read-only. An RSC application has externalApplicationId and externalJobRequisitionId; an Apply Connect application has jobApplicationId and externalJobPostingId instead. These reference pairs must not be combined.
+      properties:
+        applicationEvaluation:
+          allOf:
+          - $ref: '#/components/schemas/ApplicationEvaluation'
+          description: Evaluation details. Returned data only; not a write parameter.
+        externalApplicationId:
+          type: string
+          description: The application ID in your ATS that you sent when syncing through RSC. Returned with externalJobRequisitionId for RSC applications only.
+        externalJobRequisitionId:
+          type: string
+          description: External requisition identifier returned for an RSC application, paired with externalApplicationId.
+        jobApplicationId:
+          type: string
+          description: Job application URN returned for an Apply Connect application, paired with externalJobPostingId instead of the RSC reference pair.
+        externalJobPostingId:
+          type: string
+          description: External job posting identifier returned for an Apply Connect application, paired with jobApplicationId instead of the RSC reference pair.
+        integrationContext:
+          type: string
+          description: Organization URN identifying the customer that owns the evaluated application.
+        source:
+          type: string
+          description: Source of the application evaluation, for example LinkedIn.
+      required:
+      - applicationEvaluation
+      - integrationContext
+      - source
+      oneOf:
+      - required:
+        - externalApplicationId
+        - externalJobRequisitionId
+        not:
+          anyOf:
+          - required:
+            - jobApplicationId
+          - required:
+            - externalJobPostingId
+      - required:
+        - jobApplicationId
+        - externalJobPostingId
+        not:
+          anyOf:
+          - required:
+            - externalApplicationId
+          - required:
+            - externalJobRequisitionId
+    FindByRequestExportedApplicationEvaluationRequest:
+      type: object
+      description: The notification identifier for this read-only lookup. Do not send paging parameters; they have no effect.
+      properties:
+        requestId:
+          type: string
+          description: The notification identifier. Send it exactly as received, URL-encoded for its location. It must not be blank, expires 24 hours after the notification, and works only with a token for the application that received it.
+          minLength: 1
+          example: '{requestId}'
+          pattern: \S
+      required:
+      - requestId
+    FindByRequestExportedApplicationEvaluationRequest_Request_exportedApplicationEvaluation_findByRequest:
+      type: object
+      description: The notification identifier for this read-only lookup. Do not send paging parameters; they have no effect.
+      properties:
+        requestId:
+          type: string
+          description: The notification identifier. Send it exactly as received, URL-encoded for its location. It must not be blank, expires 24 hours after the notification, and works only with a token for the application that received it.
+          minLength: 1
+          example: '{requestId}'
+          pattern: \S
+      required:
+      - requestId
+    FindByRequestExportedApplicationEvaluationResponse:
+      type: object
+      description: The successful 200 OK response. A missing evaluation returns 404.
+      properties:
+        paging:
+          allOf:
+          - $ref: '#/components/schemas/ResponsePagingContext'
+          description: The fixed paging metadata.
+          example:
+            start: 0
+            count: 1
+            total: 1
+            cacheKey: ''
+        values:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExportedApplicationEvaluation'
+          description: The single exported application evaluation.
+          example:
+          - applicationEvaluation:
+              summary: Ranran has over 8 years of experience in software engineering and holds a Master's and Bachelor's degree in Computer Science.
+              evaluationClassification: TOP_FIT
+              evaluatedAt: '1748454105000'
+              requiredCriteriaExplanations:
+              - criteria: 2-5 years of experience in software engineering.
+                criteriaClassification: Meets
+                explanationSource: LinkedIn
+              preferredCriteriaExplanations:
+              - criteria: Bachelor's or Master's Degree in Computer Science or related technical discipline, or related practical experience.
+                criteriaClassification: Meets
+                explanationSource: LinkedIn
+              requiredCriteriaCount: 1
+              requiredCriteriaMatchCount: 1
+              preferredCriteriaCount: 1
+              preferredCriteriaMatchCount: 1
+              totalCriteriaCount: 2
+              totalCriteriaMatchCount: 2
+              evaluationProfileUrl: http://www.linkedin.com/profile/12345
+            externalApplicationId: efe0ca59-f52d-42b7-9036-b834fb3675dd
+            externalJobRequisitionId: 03cd778e-7247-464b-b215-30b5b5e9e165
+            integrationContext: urn:li:organization:1234
+            source: LinkedIn
+          minItems: 1
+          maxItems: 1
+      required:
+      - paging
+      - values
+    GetExportedApplicationEvaluationRequest:
+      type: object
+      description: The notification identifier for by-key retrieval.
+      properties:
+        key:
+          type: string
+          description: The notification identifier. Send it exactly as received, URL-encoded for its location. It must not be blank, expires 24 hours after the notification, and works only with a token for the application that received it.
+          minLength: 1
+          example: '{requestId}'
+          pattern: \S
+      required:
+      - key
+    GetExportedApplicationEvaluationRequest_Request_exportedApplicationEvaluation_getExportedApplicationEvaluation:
+      type: object
+      description: The notification identifier for by-key retrieval.
+      properties:
+        key:
+          type: string
+          description: The notification identifier. Send it exactly as received, URL-encoded for its location. It must not be blank, expires 24 hours after the notification, and works only with a token for the application that received it.
+          minLength: 1
+          example: '{requestId}'
+          pattern: \S
+      required:
+      - key
+    GetExportedApplicationEvaluationResponse:
+      type: object
+      description: The successful 200 OK response. A missing evaluation returns 404.
+      properties:
+        value:
+          allOf:
+          - $ref: '#/components/schemas/ExportedApplicationEvaluation'
+          description: The single exported application evaluation.
+          example:
+            applicationEvaluation:
+              summary: Ranran has over 8 years of experience in software engineering and holds a Master's and Bachelor's degree in Computer Science.
+              evaluationClassification: TOP_FIT
+              evaluatedAt: '1748454105000'
+              requiredCriteriaExplanations:
+              - criteria: 2-5 years of experience in software engineering.
+                criteriaClassification: Meets
+                explanationSource: LinkedIn
+              preferredCriteriaExplanations:
+              - criteria: Bachelor's or Master's Degree in Computer Science or related technical discipline, or related practical experience.
+                criteriaClassification: Meets
+                explanationSource: LinkedIn
+              requiredCriteriaCount: 1
+              requiredCriteriaMatchCount: 1
+              preferredCriteriaCount: 1
+              preferredCriteriaMatchCount: 1
+              totalCriteriaCount: 2
+              totalCriteriaMatchCount: 2
+              evaluationProfileUrl: http://www.linkedin.com/profile/12345
+            externalApplicationId: efe0ca59-f52d-42b7-9036-b834fb3675dd
+            externalJobRequisitionId: 03cd778e-7247-464b-b215-30b5b5e9e165
+            integrationContext: urn:li:organization:1234
+            source: LinkedIn
+      required:
+      - value
+    ResponsePagingContext:
+      type: object
+      description: The fixed paging metadata for exactly one returned evaluation. It does not enable continuation.
+      properties:
+        start:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The fixed returned value.
+          enum:
+          - 0
+        count:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The fixed returned value.
+          enum:
+          - 1
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The fixed returned value.
+          enum:
+          - 1
+        cacheKey:
+          type: string
+          description: The fixed returned value. Ignore cacheKey.
+          enum:
+          - ''
+      required:
+      - start
+      - count
+      - total
+      - cacheKey
+    ApiGatewayError:
+      type: object
+      description: A gateway error body. Act on the HTTP status, not message text.
+      properties:
+        status:
+          type: integer
+          description: The HTTP status code.
+        serviceErrorCode:
+          type: integer
+          description: The LinkedIn error code, not included in every error.
+        code:
+          type: string
+          description: The short error name, not included in every error.
+        message:
+          type: string
+          description: The error description; wording can change.
+      example:
+        status: 401
+        serviceErrorCode: 65600
+        code: INVALID_ACCESS_TOKEN
+        message: Invalid access token
+      required:
+      - status
+    ApiError:
+      type: object
+      description: An API error body. The status field is the HTTP status code.
+      properties:
+        status:
+          type: integer
+          description: The HTTP status code. For example, 404 when the evaluation is missing, expired or unavailable.
+        message:
+          type: string
+          description: The error description; wording can change.
+      example:
+        status: 404
+        message: No export request found for the given request id
+      required:
+      - status

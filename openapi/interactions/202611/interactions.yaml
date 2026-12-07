@@ -1,0 +1,358 @@
+openapi: 3.0.3
+info:
+  title: Sync interactions
+  version: '202611'
+  description: "Create, update, and delete CRM interactions with keyed batch requests. Use the same client-credentials token and CRM onboarding as 202604; no new grant is required. Any un-onboarded organization fails the whole request. At most 100 entries; repeated keys fail either action with HTTP 400. Limits are 100,000 requests per UTC day and 10,000 records per minute."
+servers:
+- url: https://api.linkedin.com
+security:
+- bearerAuth: []
+paths:
+  /rest/interactions:batchUpdate:
+    post:
+      operationId: batchUpdateInteractions
+      summary: Create or update interactions
+      parameters:
+      - name: LinkedIn-Version
+        in: header
+        required: true
+        description: The requested API version.
+        schema:
+          type: string
+          enum:
+          - '202611'
+      requestBody:
+        description: "An absent body, an empty object, or an omitted, null, or empty collection processes no entries and returns HTTP 200."
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRequest'
+            example:
+              envelopes:
+              - key: &id001
+                  externalInteractionId: interaction-example
+                  integrationContext: urn:li:organization:123
+                value:
+                  associations:
+                  - entityType: CANDIDATE
+                    externalId: candidate-example
+                  - entityType: PIPELINE
+                    externalId: pipeline-example
+                  interactionDirection: OUTBOUND
+                  interactionType: EMAIL
+                  subject: Introductory email
+                  body: Shared the senior engineer role.
+                  actor:
+                    firstName: Alex
+                    lastName: Kim
+                    emailAddress: alex@example.com
+                  accessRestricted: false
+                  externalCreatedAt: '1790000000000'
+      responses:
+        '200':
+          description: HTTP 200 returns keyed entry outcomes, not stored entities. Invalid input is entry code 3; backend failure is code 13. If a result is missing, treat the outcome as unknown; resend the latest affected data with backoff for backend failure or missing results.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchResponse'
+              example: &id002
+                responses:
+                - key: *id001
+                  success: {}
+        '400':
+          description: "Whole-request failure for malformed JSON, invalid enum values, more than 100 entries, or repeated keys in either operation. Do not retry unchanged. Normally JSON with numeric status and string message; exceptional deployment bodies can differ."
+        default:
+          description: "Whole-request failure, including customer access failure. Errors normally return application/json with numeric status and string message. Gateway errors also include x-restli-gateway-error: true, serviceErrorCode, and code. Deployment failures can return a different body; act on HTTP status, not message wording. After 5xx, timeout, or dropped connection, resend the latest data for every key with backoff, never older after newer. Update replaces the record; deleting a missing key succeeds. Exactly-once processing is not guaranteed."
+  /rest/interactions:batchDelete:
+    post:
+      operationId: batchDeleteInteractions
+      summary: Delete interactions
+      parameters:
+      - name: LinkedIn-Version
+        in: header
+        required: true
+        description: The requested API version.
+        schema:
+          type: string
+          enum:
+          - '202611'
+      requestBody:
+        description: "An absent body, an empty object, or an omitted, null, or empty collection processes no entries and returns HTTP 200."
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteRequest'
+            example:
+              keys:
+              - *id001
+      responses:
+        '200':
+          description: HTTP 200 returns keyed entry outcomes, not stored entities. Invalid input is entry code 3; backend failure is code 13. If a result is missing, treat the outcome as unknown; resend the latest affected data with backoff for backend failure or missing results.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchResponse'
+              example: *id002
+        '400':
+          description: "Whole-request failure for malformed JSON, invalid enum values, more than 100 entries, or repeated keys in either operation. Do not retry unchanged. Normally JSON with numeric status and string message; exceptional deployment bodies can differ."
+        default:
+          description: "Whole-request failure, including customer access failure. Errors normally return application/json with numeric status and string message. Gateway errors also include x-restli-gateway-error: true, serviceErrorCode, and code. Deployment failures can return a different body; act on HTTP status, not message wording. After 5xx, timeout, or dropped connection, resend the latest data for every key with backoff, never older after newer. Update replaces the record; deleting a missing key succeeds. Exactly-once processing is not guaranteed."
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    InteractionKey:
+      type: object
+      properties:
+        externalInteractionId:
+          type: string
+          description: CRM identifier. Nonempty and not whitespace-only; no length limit. Input is not trimmed.
+          pattern: \S
+        integrationContext:
+          type: string
+          description: Customer organization URN, urn:li:organization:{id}. Other forms, including company URNs, fail the
+            entry with code 3.
+      description: ''
+      required:
+      - externalInteractionId
+      - integrationContext
+    Association:
+      type: object
+      properties:
+        entityType:
+          type: string
+          description: CANDIDATE or PIPELINE. UNKNOWN and unlisted values fail the whole request with HTTP 400.
+          enum:
+          - CANDIDATE
+          - PIPELINE
+        externalId:
+          type: string
+          description: The associated record identifier in your CRM. A blank value is rejected.
+          pattern: \S
+      description: ''
+      required:
+      - entityType
+      - externalId
+    Actor:
+      type: object
+      properties:
+        firstName:
+          type: string
+          description: Recruiter first name, if provided.
+        lastName:
+          type: string
+          description: Recruiter last name, if provided.
+        emailAddress:
+          type: string
+          description: Recruiter email, if provided.
+          format: email
+      description: ''
+      allOf:
+      - oneOf:
+        - required: [firstName, lastName]
+        - not:
+            anyOf:
+            - required: [firstName]
+            - required: [lastName]
+    Interaction:
+      type: object
+      properties:
+        associations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Association'
+          description: Exactly one CANDIDATE and at most one PIPELINE; invalid cardinality is entry code 3.
+          minItems: 1
+          maxItems: 2
+          oneOf:
+          - minItems: 1
+            maxItems: 1
+            items:
+              allOf:
+              - $ref: '#/components/schemas/Association'
+              - properties:
+                  entityType:
+                    enum: [CANDIDATE]
+          - minItems: 2
+            maxItems: 2
+            not:
+              anyOf:
+              - items:
+                  properties:
+                    entityType:
+                      enum: [CANDIDATE]
+              - items:
+                  properties:
+                    entityType:
+                      enum: [PIPELINE]
+        interactionDirection:
+          type: string
+          description: OUTBOUND means recruiter-initiated; INBOUND means other-party-initiated. Omission clears direction.
+            UNKNOWN and unlisted values fail the whole request with HTTP 400.
+          enum:
+          - OUTBOUND
+          - INBOUND
+        interactionType:
+          type: string
+          description: Interaction type. Omission or OTHER stores no type. UNKNOWN and unlisted values fail the whole request
+            with HTTP 400.
+          enum:
+          - EMAIL
+          - INMAIL
+          - PHONE
+          - SMS
+          - ATTENDED_IN_PERSON_EVENT
+          - ATTENDED_ONLINE_EVENT
+          - EVENT_SIGN_UP
+          - ENGAGED_WITH_ADVERTISEMENT
+          - ENGAGED_ON_SOCIAL_MEDIA
+          - ENGAGED_WITH_COMPANY_WEBSITE
+          - OTHER
+        subject:
+          type: string
+          description: Short title or summary of the interaction. A blank value is rejected.
+          pattern: \S
+        body:
+          type: string
+          description: Interaction details, such as notes or email content.
+          pattern: \S
+        occurredAt:
+          description: Time the interaction took place. Provide whole milliseconds since the Unix epoch as decimal JSON
+            strings. JSON numbers and leading zeros are also accepted. Negative, blank, or unsigned-64 out-of-range strings
+            fail the whole request with HTTP 400. Values above 9223372036854775807 fail the entry with code 3. externalCreatedAt
+            must be greater than zero. occurredAt and externalLastModifiedAt accept zero; LinkedIn validates but does not
+            store them. The timestamp type alternatives model transport input; backend semantic rules and entry code 3 still
+            apply.
+          oneOf:
+          - type: string
+            pattern: ^0*(?:[0-9]{1,19}|0[0-9]{19}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$
+          - type: integer
+            minimum: 0
+            maximum: 18446744073709551615
+        actor:
+          $ref: '#/components/schemas/Actor'
+        accessRestricted:
+          type: boolean
+          description: Whether access is restricted through the existing CRM ACL workflow.
+          default: false
+        externalCreatedAt:
+          description: Creation time in your CRM. Provide whole milliseconds since the Unix epoch as decimal JSON strings.
+            JSON numbers and leading zeros are also accepted. Negative, blank, or unsigned-64 out-of-range strings fail
+            the whole request with HTTP 400. Values above 9223372036854775807 fail the entry with code 3. externalCreatedAt
+            must be greater than zero. occurredAt and externalLastModifiedAt accept zero; LinkedIn validates but does not
+            store them. The timestamp type alternatives model transport input; backend semantic rules and entry code 3 still
+            apply.
+          oneOf:
+          - type: string
+            pattern: ^0*(?:[0-9]{1,19}|0[0-9]{19}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$
+          - type: integer
+            minimum: 0
+            maximum: 18446744073709551615
+        externalLastModifiedAt:
+          description: Last-modified time in your CRM. Provide whole milliseconds since the Unix epoch as decimal JSON strings.
+            JSON numbers and leading zeros are also accepted. Negative, blank, or unsigned-64 out-of-range strings fail
+            the whole request with HTTP 400. Values above 9223372036854775807 fail the entry with code 3. externalCreatedAt
+            must be greater than zero. occurredAt and externalLastModifiedAt accept zero; LinkedIn validates but does not
+            store them. The timestamp type alternatives model transport input; backend semantic rules and entry code 3 still
+            apply.
+          oneOf:
+          - type: string
+            pattern: ^0*(?:[0-9]{1,19}|0[0-9]{19}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$
+          - type: integer
+            minimum: 0
+            maximum: 18446744073709551615
+      description: "An update replaces the whole interaction. Omitted direction, type, body, actor, or pipeline association clears it; omitted accessRestricted is false. Existing INTERACTION ACL IDs need no remapping. Partner candidate/pipeline deletion does not delete interactions or their ACL entries."
+      required:
+      - associations
+      - subject
+      - externalCreatedAt
+    Envelope:
+      type: object
+      properties:
+        key:
+          $ref: '#/components/schemas/InteractionKey'
+        value:
+          $ref: '#/components/schemas/Interaction'
+      description: ''
+      required:
+      - key
+      - value
+    UpdateRequest:
+      type: object
+      properties:
+        envelopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Envelope'
+          description: Entries to create or update; an empty array processes no entries.
+          maxItems: 100
+          nullable: true
+      description: ''
+    DeleteRequest:
+      type: object
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/InteractionKey'
+          description: Keys to delete; an empty array processes no entries.
+          maxItems: 100
+          nullable: true
+      description: ''
+    EntryError:
+      type: object
+      properties:
+        code:
+          type: integer
+          description: Canonical entry error code, not an HTTP status.
+        message:
+          type: string
+          description: Error message; do not depend on exact wording.
+      description: ''
+    Result:
+      type: object
+      properties:
+        key:
+          $ref: '#/components/schemas/ResponseInteractionKey'
+        success:
+          type: object
+          properties: {}
+          description: Empty success acknowledgement; no entity is returned.
+        error:
+          $ref: '#/components/schemas/EntryError'
+      description: ''
+      required:
+      - key
+      oneOf:
+      - required:
+        - success
+        not:
+          required:
+          - error
+      - required:
+        - error
+        not:
+          required:
+          - success
+    BatchResponse:
+      type: object
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/Result'
+          description: Correlate results by compound key, not list order.
+      description: ''
+    ResponseInteractionKey:
+      type: object
+      properties:
+        externalInteractionId:
+          type: string
+          description: Interaction identifier in your CRM.
+        integrationContext:
+          type: string
+          description: Customer organization URN, for example urn:li:organization:123.
+      description: Echoed input key. A validation-error result may retain an incomplete submitted key; this does
+        not relax valid request-key requirements.

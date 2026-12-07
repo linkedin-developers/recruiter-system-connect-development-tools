@@ -1,0 +1,590 @@
+openapi: 3.0.3
+info:
+  title: Integrations API
+  version: '202611'
+  description: Read your customers' integrations, look up the integration in an onboarding
+    notification, submit your onboarding update, and delete integrations on your development
+    application. Each application can make up to 5,000 calls a day to these REST
+    operations, counted separately from REST.li integrations calls. The limit resets
+    at midnight UTC. Calls return 429 after the daily limit is reached, until the reset.
+servers:
+- url: https://api.linkedin.com
+paths:
+  /rest/integrations:batchGet:
+    post:
+      operationId: integrations_batchGet
+      summary: Read integrations
+      description: Read up to 100 integrations by key. A repeated key fails the whole
+        request with 400. A key that is not found or cannot be read has no row.
+      security:
+      - bearerAuth: []
+      parameters: &id001
+      - &id003
+        name: LinkedIn-Version
+        in: header
+        required: true
+        schema:
+          type: string
+        example: '202611'
+        description: The API version in YYYYMM format, such as 202611.
+      requestBody:
+        description: |-
+          The body is optional. No HTTP body, an empty object, or an omitted, null or
+          empty keys/envelopes array returns 200 with context {} and responses [], without
+          reading or writing integrations. A null body or invalid JSON returns 400.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                keys:
+                  type: array
+                  nullable: true
+                  maxItems: 100
+                  items:
+                    $ref: '#/components/schemas/Key'
+                  description: The keys of the integrations to read, up to 100. Send each
+                    key once. With no keys, the response has no rows.
+                  uniqueItems: true
+            example:
+              keys:
+              - &id002
+                integrationContext: urn:li:organization:1234
+                tenantType: RECRUITER
+                integrationType: ONE_CLICK_EXPORT
+      responses:
+        '200':
+          description: Returned read rows. A not-found or failed read has no row.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadResponse'
+              example:
+                context: {}
+                responses:
+                - key: *id002
+                  value:
+                    integrationName: Example ATS
+                    onboardingStatus: PARTNER_READY
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '426':
+          $ref: '#/components/responses/UpgradeRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ServerError'
+        '504':
+          $ref: '#/components/responses/ServerError'
+  /rest/integrations:batchPartialUpdate:
+    post:
+      operationId: integrations_batchPartialUpdate
+      summary: Submit the partner's onboarding update
+      description: Submit onboarding updates for up to 100 integrations. Every accepted
+        update requests PARTNER_READY. Stored status depends on the integration type and
+        configuration and can become ENABLED immediately. A repeated key, missing or null
+        patch, or already ENABLED integration fails the whole request with 400.
+        REPORTING_INSIGHTS updates change nothing and return no row.
+      security:
+      - bearerAuth: []
+      parameters: *id001
+      requestBody:
+        description: |-
+          The body is optional. No HTTP body, an empty object, or an omitted, null or
+          empty keys/envelopes array returns 200 with context {} and responses [], without
+          reading or writing integrations. A null body or invalid JSON returns 400.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                envelopes:
+                  type: array
+                  nullable: true
+                  maxItems: 100
+                  items:
+                    type: object
+                    required:
+                    - key
+                    - patch
+                    properties:
+                      key:
+                        $ref: '#/components/schemas/Key'
+                      patch:
+                        type: object
+                        properties:
+                          integrationName:
+                            type: string
+                            nullable: true
+                            description: Customer-facing name. Optional. Omitted or null keeps the stored
+                              name; an empty string stores an empty name.
+                        description: Only integrationName is applied. onboardingStatus is rejected.
+                          Unknown fields, including REST.li operators, are ignored.
+                          Every accepted patch, even an empty one, requests PARTNER_READY.
+                          A missing or null patch fails the whole request with 400.
+                        not:
+                          required:
+                          - onboardingStatus
+                  description: The updates to submit, up to 100. Send each key once.
+                    With no envelopes, the response has no rows. Keys must be unique even
+                    when patches differ; uniqueItems alone cannot enforce key uniqueness.
+                  uniqueItems: true
+            example:
+              envelopes:
+              - key: *id002
+                patch:
+                  integrationName: Example ATS
+      responses:
+        '200':
+          description: The result of each update, in responses. Check each row for an error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WriteResponse'
+              example:
+                context: {}
+                responses:
+                - key: *id002
+                  success: {}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '426':
+          $ref: '#/components/responses/UpgradeRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ServerError'
+        '504':
+          $ref: '#/components/responses/ServerError'
+  /rest/integrations:batchDelete:
+    post:
+      operationId: integrations_batchDelete
+      summary: Delete development integrations
+      description: Use this call only with development applications, not production
+        applications. Deletion removes configurations, then the integration; this API cannot
+        restore it. A repeated key fails the whole request with 400. Repeating a delete
+        for an absent integration returns success without deleting anything.
+      security:
+      - bearerAuth: []
+      parameters: *id001
+      requestBody:
+        description: |-
+          The body is optional. No HTTP body, an empty object, or an omitted, null or
+          empty keys/envelopes array returns 200 with context {} and responses [], without
+          reading or writing integrations. A null body or invalid JSON returns 400.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                keys:
+                  type: array
+                  nullable: true
+                  maxItems: 100
+                  items:
+                    $ref: '#/components/schemas/Key'
+                  description: The development integrations to delete, up to 100. Send each
+                    key once. With no keys, the response has no rows.
+                  uniqueItems: true
+            example:
+              keys:
+              - *id002
+      responses:
+        '200':
+          description: The result of each deletion, in responses. Check each row for an
+            error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WriteResponse'
+              example:
+                context: {}
+                responses:
+                - key: *id002
+                  success: {}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '426':
+          $ref: '#/components/responses/UpgradeRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ServerError'
+        '504':
+          $ref: '#/components/responses/ServerError'
+  /rest/integrations:findByRequest:
+    get:
+      operationId: integrations_findByRequest
+      summary: Find an onboarding request
+      description: Get the integrations for the id in an INTEGRATION_STATUS_CHANGE push
+        notification. Send only requestId. The list isn't paged.
+      security:
+      - bearerAuth: []
+      parameters:
+      - *id003
+      - name: requestId
+        in: query
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          pattern: \S
+        description: The id from the push notification, unchanged and URL-encoded.
+      - name: paging.start
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+        description: Accepted but ignored; omit it.
+      - name: paging.count
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+        description: Accepted but ignored; omit it.
+      responses:
+        '200':
+          description: Every integration for the request, in values.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - context
+                - values
+                - paging
+                properties:
+                  context:
+                    type: object
+                    additionalProperties: false
+                    description: Always an empty object. Ignore it.
+                  values:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Entity'
+                  paging:
+                    type: object
+                    description: The list isn't paged.
+                    required:
+                    - start
+                    - count
+                    - total
+                    - cacheKey
+                    properties:
+                      start:
+                        type: integer
+                        format: int32
+                        description: Always 0.
+                      count:
+                        type: integer
+                        format: int32
+                        description: The number of integrations in values.
+                      total:
+                        type: integer
+                        format: int32
+                        description: The number of integrations in values.
+                      cacheKey:
+                        type: string
+                        description: Always an empty string. Ignore it.
+              example:
+                context: {}
+                values:
+                - integrationContext: urn:li:organization:1234
+                  tenantType: RECRUITER
+                  integrationType: ONE_CLICK_EXPORT
+                  integrationName: Example ATS
+                  onboardingStatus: ENABLED
+                paging:
+                  start: 0
+                  count: 1
+                  total: 1
+                  cacheKey: ''
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '426':
+          $ref: '#/components/responses/UpgradeRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ServerError'
+        '504':
+          $ref: '#/components/responses/ServerError'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Customer application token from the client credentials flow. The same
+        access covers all four operations; onboarding must create the integration for that application.
+  responses:
+    BadRequest:
+      description: |-
+        The whole request failed, for one of these reasons:
+
+        - `VERSION_MISSING`: the `LinkedIn-Version` header is missing. Add the `LinkedIn-Version` header.
+        - `ILLEGAL_ARGUMENT`: the request body is null or isn't valid JSON. Correct the JSON syntax. For `:batchPartialUpdate`, use the onboarding update request example with `envelopes`, `key`, and `patch`; for `:batchGet` or `:batchDelete`, use the operation's `keys` example.
+        - The request has more than 100 keys or envelopes. Send no more than 100 in each request.
+        - A key is repeated in the `keys` or `envelopes` array. Send each key once.
+        - An envelope in a `:batchPartialUpdate` request has no `patch`, or `patch` is `null`. Add a `patch` to each envelope.
+        - A `:batchPartialUpdate` request includes an integration that the customer already enabled. Leave enabled integrations out of the request.
+        - `integrationContext` is a member URN, or a contract URN whose ID isn't a number. Use the `urn:li:organization:{id}` or `urn:li:contract:{id}` value from onboarding.
+        - `tenantType` or `integrationType` isn't one of the documented values, for example a lowercase value or `UNKNOWN`. Use the values from onboarding, in uppercase.
+        - The request has an unknown query parameter, for example `start` or `count` on `:findByRequest`. Send only the documented query parameters.
+        - `requestId` is missing, blank or isn't an `id` from a push notification. Send the `id` from the push notification, unchanged.
+    Unauthorized:
+      description: |-
+        On findByRequest, a requestId sent to another application returns 401. Use the receiving application's token.
+
+        `EMPTY_ACCESS_TOKEN` or `INVALID_ACCESS_TOKEN`: the access token is missing, expired or not valid. Get a new token with the client credentials flow, then retry once.
+    Forbidden:
+      description: |-
+        Your application doesn't have the required permissions. Use the customer application's credentials. If the error continues, contact your LinkedIn partner manager.
+    NotFound:
+      description: |-
+        The method, path or version is wrong, for example a `GET` request to `:batchGet`, `q=request` sent to `:findByRequest`, or an earlier version such as `202604`. Use the method and URL shown for the operation, with the documented method and an active version.
+    UpgradeRequired:
+      description: |-
+        `NONEXISTENT_VERSION`: the `LinkedIn-Version` value isn't active for this request. Use an active version enabled for your integration.
+    TooManyRequests:
+      description: |-
+        `TOO_MANY_REQUESTS`: your application reached a call limit. Retry with exponential backoff. After the daily limit is reached, requests fail until the limit resets at midnight UTC. The response has no `Retry-After` header.
+    ServerError:
+      description: |-
+        An error or a timeout on LinkedIn. Retry reads with exponential backoff. For writes,
+        wait a few minutes, read keys back with batchGet, and resend only what is needed.
+        Reads can show earlier state for a few minutes. Missing read rows do not prove absence.
+        Batches are not all-or-nothing or exactly-once. Do not resend ENABLED updates;
+        an accepted replay can send another status-change notification. If the same request keeps failing, send fewer keys, and only send `requestId` values returned by LinkedIn, unchanged.
+  schemas:
+    Key:
+      type: object
+      required:
+      - integrationContext
+      - tenantType
+      - integrationType
+      properties:
+        integrationContext:
+          type: string
+          description: The customer's integration context from onboarding, urn:li:organization:{id}
+            or urn:li:contract:{id}, where {id} is a number.
+          minLength: 1
+          pattern: '^urn:li:(organization|contract):[0-9]+$'
+        tenantType:
+          type: string
+          enum:
+          - RECRUITER
+          - JOBS
+          description: The tenant type from onboarding.
+        integrationType:
+          type: string
+          enum:
+          - ONE_CLICK_EXPORT
+          - IN_ATS_INDICATOR
+          - APPLY_WITH_LINKEDIN
+          - CSA_API
+          - PROFILE_PLUGIN
+          - EASY_APPLY
+          - PREMIUM_JOB_POSTING
+          - COMPANY_CONNECTIONS
+          - APPLY_CONNECT
+          - UNIFIED_SEARCH
+          - RECOMMENDED_MATCHES
+          - REPORTING_INSIGHTS
+          - CRM_ONE_CLICK_EXPORT
+          - IN_CRM_INDICATOR
+          - CRM_PROFILE_PLUGIN
+          - CRM_RECOMMENDED_MATCHES
+          - CRM_CSA_API
+          - INTERNAL_MOBILITY
+          - PARTNER_P4P
+          description: The integration type assigned during onboarding. LinkedIn does not
+            validate tenant and type combinations.
+    EntryError:
+      type: object
+      required:
+      - code
+      - message
+      description: The failure for this key.
+      properties:
+        code:
+          type: integer
+          description: The error code for this key, for example 3 for an invalid key. It isn't
+            an HTTP status.
+        message:
+          type: string
+          description: A description of the error.
+    ResultKey:
+      type: object
+      description: The key of the integration. A row with an error has the key as you sent
+        it.
+      properties:
+        integrationContext:
+          type: string
+        tenantType:
+          type: string
+        integrationType:
+          type: string
+    Entity:
+      type: object
+      properties:
+        integrationContext:
+          type: string
+          description: The customer's integration context.
+        tenantType:
+          type: string
+          enum:
+          - RECRUITER
+          - JOBS
+          description: The tenant type.
+        integrationType:
+          type: string
+          enum:
+          - ONE_CLICK_EXPORT
+          - IN_ATS_INDICATOR
+          - APPLY_WITH_LINKEDIN
+          - CSA_API
+          - PROFILE_PLUGIN
+          - EASY_APPLY
+          - PREMIUM_JOB_POSTING
+          - COMPANY_CONNECTIONS
+          - APPLY_CONNECT
+          - UNIFIED_SEARCH
+          - RECOMMENDED_MATCHES
+          - REPORTING_INSIGHTS
+          - CRM_ONE_CLICK_EXPORT
+          - IN_CRM_INDICATOR
+          - CRM_PROFILE_PLUGIN
+          - CRM_RECOMMENDED_MATCHES
+          - CRM_CSA_API
+          - INTERNAL_MOBILITY
+          - PARTNER_P4P
+          description: The integration type assigned during onboarding. Combinations are not validated.
+        integrationName:
+          type: string
+          description: The customer-facing name of the integration.
+        onboardingStatus:
+          type: string
+          enum:
+          - REQUESTED
+          - PARTNER_READY
+          - ENABLED
+          - DISABLED
+          description: |-
+            The onboarding status of the integration. Don't send this field in a patch.
+
+            - `REQUESTED`: the customer requested the integration.
+            - `PARTNER_READY`: the integration is ready to be enabled by the customer.
+            - `ENABLED`: the integration is set up and ready to use.
+            - `DISABLED`: the customer disabled the integration.
+    ReadResult:
+      type: object
+      required:
+      - key
+      properties:
+        key:
+          $ref: '#/components/schemas/ResultKey'
+        value:
+          $ref: '#/components/schemas/Entity'
+        error:
+          $ref: '#/components/schemas/EntryError'
+      oneOf:
+      - required:
+        - value
+        not:
+          required:
+          - error
+      - required:
+        - error
+        not:
+          required:
+          - value
+    ReadResponse:
+      type: object
+      required:
+      - context
+      - responses
+      properties:
+        context:
+          type: object
+          additionalProperties: false
+          description: Always an empty object. Ignore it.
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReadResult'
+      description: Match rows by key. A key not found or not readable has no row;
+        read it again before treating it as absent.
+    WriteResult:
+      type: object
+      required:
+      - key
+      properties:
+        key:
+          $ref: '#/components/schemas/ResultKey'
+        success:
+          type: object
+          additionalProperties: false
+          description: An empty object, for a successful update or deletion.
+        error:
+          $ref: '#/components/schemas/EntryError'
+      oneOf:
+      - required:
+        - success
+        not:
+          required:
+          - error
+      - required:
+        - error
+        not:
+          required:
+          - success
+    WriteResponse:
+      type: object
+      required:
+      - context
+      - responses
+      properties:
+        context:
+          type: object
+          additionalProperties: false
+          description: Always an empty object. Ignore it.
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/WriteResult'
+      description: Match rows by key. Each key has one row except an update for REPORTING_INSIGHTS,
+        which returns none. Check each row for an error.

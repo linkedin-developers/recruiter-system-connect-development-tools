@@ -1,0 +1,586 @@
+openapi: 3.0.3
+info:
+  title: LinkedIn Talent Solutions APIs
+  version: '202611'
+servers:
+- url: https://api.linkedin.com
+security:
+- oauth2: []
+tags:
+- name: candidateNotes
+  description: Create, update and delete candidate notes. REST.li 202604 and REST 202611 share records identified by externalCandidateId, integrationContext, and externalNoteId within the same developer application.
+paths:
+  /rest/candidateNotes:batchDelete:
+    post:
+      operationId: batchDeleteCandidateNotes
+      summary: Delete up to 100 candidate notes identified by their compound keys.
+      tags:
+      - candidateNotes
+      description: |-
+        Delete up to 100 candidate notes identified by their compound keys. Deleting a note that doesn't exist returns `success`, so a repeated delete is safe. Match returned results by key, not position.
+
+        A `success: {}` result means the API accepted the deletion. All copies of the note data are deleted, but some copies are removed asynchronously. The API does not publish a maximum purge delay.
+
+        ## Error handling
+
+        A batch can return HTTP `200` even when individual entries fail. Inspect every item in `responses`, match it by `key`, and handle its `error` separately from an HTTP failure. An entry's numeric `code` is not an HTTP status.
+
+        |HTTP status|Failure scope|Entry code|Message or condition|Cause|Corrective action|
+        |---|---|---|---|---|---|
+        |400|Whole request|Not applicable|Invalid request|The body can't be parsed as JSON, a field has the wrong type, the batch exceeds 100 keys, or a key is missing a field or has an invalid organization URN.|Fix the request before resending. Nothing in the batch is deleted.|
+        |401 or 403|Whole request|Not applicable|Authentication or permission failure|The token is missing or invalid, or the application lacks permission.|Fix authentication or permissions before resending.|
+        |500, 503, or 504|Whole request|Not applicable|Server error, unavailability, or timeout|The outcome is unknown for every key in the batch. Notes for other candidates may already be deleted.|Resend the delete for every affected key with backoff.|
+        |200|Individual entry|13 (INTERNAL)|Delete failure|The note couldn't be deleted.|Resend the failed key with backoff.|
+
+        Other entry codes aren't expected; handle them like `13`.
+
+        Whole-request failures have no `responses` array. They return a JSON body with `status` (the numeric HTTP status code) and `message`, with `Content-Type: application/json`. In rare cases, the body can differ. Act on the HTTP status rather than parsing `message`. No `Retry-After` header is sent.
+      parameters:
+      - name: LinkedIn-Version
+        in: header
+        required: true
+        description: The API version.
+        schema:
+          type: string
+          enum:
+          - '202611'
+          example: '202611'
+      requestBody:
+        description: The candidate notes to delete.
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchDeleteCandidateNotesRequest_Request_candidateNotes_batchDeleteCandidateNotes'
+            examples:
+              sample:
+                summary: Delete one candidate note.
+                value:
+                  keys:
+                  - externalCandidateId: candidate_20251219_001
+                    integrationContext: urn:li:organization:12345
+                    externalNoteId: note_20251219_0002
+      responses:
+        '200':
+          description: 'The batch was processed. Inspect each item in `responses`: `success` marks a completed entry and `error` describes an entry that failed. HTTP 200 does not mean every entry succeeded.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchDeleteCandidateNotesResponse'
+              examples:
+                sample:
+                  summary: The note was deleted.
+                  value:
+                    responses:
+                    - key:
+                        externalCandidateId: candidate_20251219_001
+                        integrationContext: urn:li:organization:12345
+                        externalNoteId: note_20251219_0002
+                      success: {}
+        '400':
+          description: 'Invalid JSON, wrong field type, more than 100 keys, or a key that is missing a field or has an invalid organization URN. Nothing is deleted. Fix the request before resending. The body is JSON with numeric `status` and `message`, with `Content-Type: application/json`. In rare cases, the body can differ; act on the HTTP status rather than parsing `message`.'
+        '401':
+          description: Missing or invalid access token. Fix authentication before resending.
+        '403':
+          description: The application lacks permission. Fix permissions before resending.
+        '500':
+          description: 'Server error with an unknown outcome. Resend the delete for every affected key with backoff.'
+        '503':
+          description: 'The API is unavailable, and the outcome is unknown. Resend the delete for every affected key with backoff.'
+        '504':
+          description: 'Timeout with an unknown outcome. Resend the delete for every affected key with backoff.'
+        default:
+          description: |-
+            A whole-request failure has no `responses` array. The body is JSON with `status` (the numeric HTTP status code) and `message`, with `Content-Type: application/json`. In rare cases, the body can differ. Act on the HTTP status, not the per-entry error schema or `message`. No `Retry-After` header is sent.
+  /rest/candidateNotes:batchUpdate:
+    post:
+      operationId: batchUpdateCandidateNotes
+      summary: Create or update up to 100 candidate notes.
+      tags:
+      - candidateNotes
+      description: |-
+        Create or update up to 100 candidate notes. Each envelope pairs a note key with its data. An update replaces the stored note, so send every field you want to keep. Match returned results by key, not position.
+
+        ## Error handling
+
+        A batch can return HTTP `200` even when individual entries fail. Inspect every item in `responses`, match it by `key`, and handle its `error` separately from an HTTP failure. An entry's numeric `code` is not an HTTP status.
+
+        |HTTP status|Failure scope|Entry code|Message or condition|Cause|Corrective action|
+        |---|---|---|---|---|---|
+        |400|Whole request|Not applicable|Invalid request|The body can't be parsed as JSON, a field has the wrong type, the batch exceeds 100 envelopes, or a key is missing a field or has an invalid organization URN.|Fix the request before resending. Nothing in the batch is written.|
+        |400|Whole request|Not applicable|Missing note or author first name|An envelope omits `note`, or includes `author` without `firstName`.|Fix the envelope and resend the whole batch. Notes for other candidates in the same batch may already be written; resending them is safe because an update replaces the stored note.|
+        |401 or 403|Whole request|Not applicable|Authentication or permission failure|The token is missing or invalid, or the application lacks permission.|Fix authentication or permissions before resending.|
+        |500, 503, or 504|Whole request|Not applicable|Server error, unavailability, or timeout|The outcome is unknown for every key in the batch.|Resend the latest data for every affected key with backoff.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|`externalCreatedAt is required`|`externalCreatedAt` was omitted.|Provide `externalCreatedAt` and resend the failed entry.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|`externalLastModifiedAt is required`|`externalLastModifiedAt` was omitted.|Provide `externalLastModifiedAt` and resend the failed entry.|
+        |200|Individual entry|13 (INTERNAL)|Write failure|The note couldn't be stored.|Resend the failed entry with backoff.|
+
+        Entry messages start with the input index and key, for example `Entry at index 1 (externalNoteId=note_20251219_0003): `. Don't match message text as a stable error identifier. Other entry codes aren't expected; handle them like `13`.
+
+        Whole-request failures have no `responses` array. They return a JSON body with `status` (the numeric HTTP status code) and `message`, with `Content-Type: application/json`. In rare cases, the body can differ. Act on the HTTP status rather than parsing `message`. No `Retry-After` header is sent.
+      parameters:
+      - name: LinkedIn-Version
+        in: header
+        required: true
+        description: The API version.
+        schema:
+          type: string
+          enum:
+          - '202611'
+          example: '202611'
+      requestBody:
+        description: The candidate notes to create or update.
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchUpdateCandidateNotesRequest_Request_candidateNotes_batchUpdateCandidateNotes'
+            examples:
+              sample:
+                summary: Create or update one candidate note.
+                value:
+                  envelopes:
+                  - key:
+                      externalCandidateId: candidate_20251219_001
+                      integrationContext: urn:li:organization:12345
+                      externalNoteId: note_20251219_0002
+                    value:
+                      note: interview
+                      author:
+                        firstName: Angela
+                        lastName: Smith
+                      externalCreatedAt: '1767735901000'
+                      externalLastModifiedAt: '1767735901000'
+      responses:
+        '200':
+          description: |-
+            The batch was processed. Inspect each item in `responses`: `success` marks a completed entry and `error` describes an entry that failed. HTTP 200 does not mean every entry succeeded.
+
+            | Entry code | Message or condition | Cause | Corrective action |
+            |---|---|---|---|
+            |3 (INVALID_ARGUMENT)|`externalCreatedAt is required`|`externalCreatedAt` was omitted.|Provide `externalCreatedAt` and resend the failed entry.|
+            |3 (INVALID_ARGUMENT)|`externalLastModifiedAt is required`|`externalLastModifiedAt` was omitted.|Provide `externalLastModifiedAt` and resend the failed entry.|
+            |13 (INTERNAL)|Write failure|The note couldn't be stored.|Resend the failed entry with backoff.|
+
+            Entry messages start with the input index and key, for example `Entry at index 1 (externalNoteId=note_20251219_0003): `. Don't match message text as a stable error identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchUpdateCandidateNotesResponse'
+              examples:
+                sample:
+                  summary: The note was written.
+                  value:
+                    responses:
+                    - key:
+                        externalCandidateId: candidate_20251219_001
+                        integrationContext: urn:li:organization:12345
+                        externalNoteId: note_20251219_0002
+                      success: {}
+                mixed:
+                  summary: One note written and one note missing its creation time.
+                  value:
+                    responses:
+                    - key:
+                        externalCandidateId: candidate_20251219_001
+                        integrationContext: urn:li:organization:12345
+                        externalNoteId: note_20251219_0002
+                      success: {}
+                    - key:
+                        externalCandidateId: candidate_20251219_001
+                        integrationContext: urn:li:organization:12345
+                        externalNoteId: note_20251219_0003
+                      error:
+                        code: 3
+                        message: 'Entry at index 1 (externalNoteId=note_20251219_0003): externalCreatedAt is required'
+                missingCreatedAt:
+                  summary: Missing creation time
+                  description: 'The note value omits `externalCreatedAt`. Provide it and resend the failed entry.'
+                  value:
+                    responses:
+                    - key:
+                        externalCandidateId: candidate_20251219_001
+                        integrationContext: urn:li:organization:12345
+                        externalNoteId: note_20251219_0002
+                      error:
+                        code: 3
+                        message: 'Entry at index 0 (externalNoteId=note_20251219_0002): externalCreatedAt is required'
+                missingLastModifiedAt:
+                  summary: Missing modification time
+                  description: 'The note value omits `externalLastModifiedAt`. Provide it and resend the failed entry.'
+                  value:
+                    responses:
+                    - key:
+                        externalCandidateId: candidate_20251219_001
+                        integrationContext: urn:li:organization:12345
+                        externalNoteId: note_20251219_0002
+                      error:
+                        code: 3
+                        message: 'Entry at index 0 (externalNoteId=note_20251219_0002): externalLastModifiedAt is required'
+        '400':
+          description: 'Invalid JSON, wrong field type, more than 100 envelopes, a key that is missing a field or has an invalid organization URN, a missing `note`, or an `author` without `firstName`. Fix the request before resending. For a missing `note` or `firstName`, notes for other candidates in the same batch may already be written; resending them is safe because an update replaces the stored note. The body is JSON with numeric `status` and `message`, with `Content-Type: application/json`. In rare cases, the body can differ; act on the HTTP status rather than parsing `message`.'
+        '401':
+          description: Missing or invalid access token. Fix authentication before resending.
+        '403':
+          description: The application lacks permission. Fix permissions before resending.
+        '500':
+          description: 'Server error with an unknown outcome. Resend the latest data for every affected key with backoff.'
+        '503':
+          description: 'The API is unavailable, and the outcome is unknown. Resend the latest data for every affected key with backoff.'
+        '504':
+          description: 'Timeout with an unknown outcome. Resend the latest data for every affected key with backoff.'
+        default:
+          description: |-
+            A whole-request failure has no `responses` array. The body is JSON with `status` (the numeric HTTP status code) and `message`, with `Content-Type: application/json`. In rare cases, the body can differ. Act on the HTTP status, not the per-entry error schema or `message`. No `Retry-After` header is sent.
+components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://www.linkedin.com/oauth/v2/accessToken
+          scopes: {}
+  schemas:
+    BatchDeleteCandidateNotesRequest_Request_candidateNotes_batchDeleteCandidateNotes:
+      type: object
+      description: The request to delete candidate notes in a batch.
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/CandidateNoteKey_Request_candidateNotes_batchDeleteCandidateNotes'
+          maxItems: 100
+          description: 'The keys of the candidate notes to delete. Maximum 100 per call. Send each key only once per call. An empty list deletes nothing and returns no results.'
+      required:
+      - keys
+    CandidateNoteKey_Request_candidateNotes_batchDeleteCandidateNotes:
+      type: object
+      description: Identifies a note by its candidate identifier, customer organization, and note identifier.
+      properties:
+        externalCandidateId:
+          type: string
+          description: 'The unique identifier of the candidate to which the note belongs within the partner system.'
+          example: candidate_20251219_001
+        integrationContext:
+          type: string
+          description: 'The organization URN of the customer who owns the note, in the format `urn:li:organization:{id}`.'
+          example: urn:li:organization:12345
+        externalNoteId:
+          type: string
+          description: 'The unique identifier of the note within the partner system.'
+          example: note_20251219_0002
+      required:
+      - externalCandidateId
+      - integrationContext
+      - externalNoteId
+    BatchUpdateCandidateNotesRequest_Request_candidateNotes_batchUpdateCandidateNotes:
+      type: object
+      description: The request to create or update candidate notes in a batch.
+      properties:
+        envelopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchUpdateCandidateNotesRequest.Envelope_Request_candidateNotes_batchUpdateCandidateNotes'
+          maxItems: 100
+          description: 'The candidate notes to create or update, one envelope per note. Maximum 100 per call. Send each note key only once per call. An empty list writes nothing and returns no results.'
+      required:
+      - envelopes
+    BatchUpdateCandidateNotesRequest.Envelope_Request_candidateNotes_batchUpdateCandidateNotes:
+      type: object
+      description: A single envelope in a batch update request, pairing a compound key with the note data.
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/CandidateNoteKey_Request_candidateNotes_batchUpdateCandidateNotes'
+          description: The compound key identifying this candidate note.
+        value:
+          allOf:
+          - $ref: '#/components/schemas/CandidateNote_Request_candidateNotes_batchUpdateCandidateNotes'
+          description: The candidate note data to create or update.
+      required:
+      - key
+      - value
+    CandidateNoteKey_Request_candidateNotes_batchUpdateCandidateNotes:
+      type: object
+      description: Identifies a note by its candidate identifier, customer organization, and note identifier.
+      properties:
+        externalCandidateId:
+          type: string
+          description: 'The unique identifier of the candidate to which the note belongs within the partner system.'
+          example: candidate_20251219_001
+        integrationContext:
+          type: string
+          description: 'The organization URN of the customer who owns the note, in the format `urn:li:organization:{id}`.'
+          example: urn:li:organization:12345
+        externalNoteId:
+          type: string
+          description: 'The unique identifier of the note within the partner system.'
+          example: note_20251219_0002
+      required:
+      - externalCandidateId
+      - integrationContext
+      - externalNoteId
+    CandidateNote_Request_candidateNotes_batchUpdateCandidateNotes:
+      type: object
+      description: A candidate note. Provide identifiers in the key. Explicit empty note or author-name strings are accepted and stored. Timestamp ordering is not compared; an earlier modification time is accepted.
+      properties:
+        note:
+          type: string
+          description: 'The note text about the candidate.'
+          example: interview
+        author:
+          allOf:
+          - $ref: '#/components/schemas/Actor_Request_candidateNotes_batchUpdateCandidateNotes'
+          description: 'The person who wrote the note. An update replaces the stored note, so omitting `author` removes any author stored earlier.'
+        externalCreatedAt:
+          oneOf:
+          - type: string
+            format: uint64
+            pattern: ^0*[1-9][0-9]*$
+          - type: integer
+            format: uint64
+            minimum: 1
+          description: 'The time the note was created in the partner system, in milliseconds since the Unix epoch (UTC). Send a positive 64-bit integer as a JSON string or number. The time cannot be in the future. The API does not provide a default.'
+          example: '1767735901000'
+        externalLastModifiedAt:
+          oneOf:
+          - type: string
+            format: uint64
+            pattern: ^0*[1-9][0-9]*$
+          - type: integer
+            format: uint64
+            minimum: 1
+          description: 'The time the note was last modified in the partner system, in milliseconds since the Unix epoch (UTC). Send a positive 64-bit integer as a JSON string or number. The time cannot be in the future. The API does not provide a default.'
+          example: '1767735901000'
+      required:
+      - note
+      - externalCreatedAt
+      - externalLastModifiedAt
+    Actor_Request_candidateNotes_batchUpdateCandidateNotes:
+      type: object
+      description: Identifies the note author. Continue to provide both names. The API accepts empty names and accepts an author with firstName but no lastName, saving the note without a last name.
+      properties:
+        firstName:
+          type: string
+          description: The first name of the actor.
+          example: Angela
+        lastName:
+          type: string
+          description: The last name of the actor.
+          example: Smith
+      required:
+      - firstName
+      - lastName
+    Actor:
+      type: object
+      description: Identifies the note author. Continue to provide both names. The API accepts empty names and accepts an author with firstName but no lastName, saving the note without a last name.
+      properties:
+        firstName:
+          type: string
+          description: The first name of the actor.
+          example: Angela
+        lastName:
+          type: string
+          description: The last name of the actor.
+          example: Smith
+      required:
+      - firstName
+      - lastName
+    Any:
+      type: object
+      properties:
+        '@type':
+          type: string
+      additionalProperties: true
+      description: A typed payload identified by @type.
+    BatchDeleteCandidateNotesRequest:
+      type: object
+      description: The request to delete candidate notes in a batch.
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/CandidateNoteKey'
+          maxItems: 100
+          description: 'The keys of the candidate notes to delete. Maximum 100 per call. Send each key only once per call. An empty list deletes nothing and returns no results.'
+      required:
+      - keys
+    BatchDeleteCandidateNotesResponse:
+      type: object
+      description: Response for a batch delete operation.
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchDeleteCandidateNotesResponse.BatchDeleteIndividualResponse'
+          description: The deletion result for each processed note.
+    BatchDeleteCandidateNotesResponse.BatchDeleteIndividualResponse:
+      type: object
+      description: |-
+        The deletion result for one note in the batch.
+
+        Each result must contain either `success` or `error`, but not both.
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/CandidateNoteKey'
+          description: The compound key identifying this result.
+        success:
+          allOf:
+          - $ref: '#/components/schemas/Empty'
+          description: The empty success marker. The response does not return the deleted note.
+        error:
+          allOf:
+          - $ref: '#/components/schemas/Status'
+          description: Error details on failure.
+      required:
+      - key
+      allOf:
+      - not:
+          required:
+          - success
+          - error
+      - oneOf:
+        - required:
+          - success
+        - required:
+          - error
+    BatchUpdateCandidateNotesRequest:
+      type: object
+      description: The request to create or update candidate notes in a batch.
+      properties:
+        envelopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchUpdateCandidateNotesRequest.Envelope'
+          maxItems: 100
+          description: 'The candidate notes to create or update, one envelope per note. Maximum 100 per call. Send each note key only once per call. An empty list writes nothing and returns no results.'
+      required:
+      - envelopes
+    BatchUpdateCandidateNotesRequest.Envelope:
+      type: object
+      description: A single envelope in a batch update request, pairing a compound key with the note data.
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/CandidateNoteKey'
+          description: The compound key identifying this candidate note.
+        value:
+          allOf:
+          - $ref: '#/components/schemas/CandidateNote'
+          description: The candidate note data to create or update.
+      required:
+      - key
+      - value
+    BatchUpdateCandidateNotesResponse:
+      type: object
+      description: Response for a batch update operation.
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchUpdateCandidateNotesResponse.BatchUpdateIndividualResponse'
+          description: The update result for each processed note.
+    BatchUpdateCandidateNotesResponse.BatchUpdateIndividualResponse:
+      type: object
+      description: |-
+        The update result for one note in the batch.
+
+        Each result must contain either `success` or `error`, but not both.
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/CandidateNoteKey'
+          description: The compound key identifying this result.
+        success:
+          allOf:
+          - $ref: '#/components/schemas/Empty'
+          description: |-
+            The empty success marker. The response does not return the submitted note.
+            Do not rely on the API to normalize the fields you send.
+        error:
+          allOf:
+          - $ref: '#/components/schemas/Status'
+          description: Error details on failure.
+      required:
+      - key
+      allOf:
+      - not:
+          required:
+          - success
+          - error
+      - oneOf:
+        - required:
+          - success
+        - required:
+          - error
+    CandidateNote:
+      type: object
+      description: A candidate note. Provide its candidate and note identifiers in the key, not in the value. Explicit empty note or author-name strings are accepted and stored. Timestamp ordering is not compared; an earlier modification time is accepted.
+      properties:
+        note:
+          type: string
+          description: 'The note text about the candidate.'
+          example: interview
+        author:
+          allOf:
+          - $ref: '#/components/schemas/Actor'
+          description: 'The person who wrote the note. An update replaces the stored note, so omitting `author` removes any author stored earlier.'
+        externalCreatedAt:
+          oneOf:
+          - type: string
+            format: uint64
+            pattern: ^0*[1-9][0-9]*$
+          - type: integer
+            format: uint64
+            minimum: 1
+          description: 'The time the note was created in the partner system, in milliseconds since the Unix epoch (UTC). Send a positive 64-bit integer as a JSON string or number. The time cannot be in the future. The API does not provide a default.'
+          example: '1767735901000'
+        externalLastModifiedAt:
+          oneOf:
+          - type: string
+            format: uint64
+            pattern: ^0*[1-9][0-9]*$
+          - type: integer
+            format: uint64
+            minimum: 1
+          description: 'The time the note was last modified in the partner system, in milliseconds since the Unix epoch (UTC). Send a positive 64-bit integer as a JSON string or number. The time cannot be in the future. The API does not provide a default.'
+          example: '1767735901000'
+      required:
+      - note
+      - externalCreatedAt
+      - externalLastModifiedAt
+    CandidateNoteKey:
+      type: object
+      description: Identifies a note by its candidate identifier, customer organization, and note identifier.
+      properties:
+        externalCandidateId:
+          type: string
+          description: 'The unique identifier of the candidate to which the note belongs within the partner system.'
+          example: candidate_20251219_001
+        integrationContext:
+          type: string
+          description: 'The organization URN of the customer who owns the note, in the format `urn:li:organization:{id}`.'
+          example: urn:li:organization:12345
+        externalNoteId:
+          type: string
+          description: 'The unique identifier of the note within the partner system.'
+          example: note_20251219_0002
+      required:
+      - externalCandidateId
+      - integrationContext
+      - externalNoteId
+    Empty:
+      type: object
+      description: An empty object.
+    Status:
+      type: object
+      description: 'An individual entry failure, not the whole-request HTTP error. `code` is a gRPC status code, not an HTTP status: 3 is INVALID_ARGUMENT and 13 is INTERNAL. Other codes aren''t expected; handle them like 13. `message` is developer-facing English text; don''t match its exact wording.'
+      properties:
+        code:
+          type: integer
+          format: int32
+          description: 'gRPC status code: 3 (INVALID_ARGUMENT) or 13 (INTERNAL). Not an HTTP status.'
+        message:
+          type: string
+          description: Developer-facing error message, in English.
