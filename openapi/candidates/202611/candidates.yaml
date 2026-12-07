@@ -1,0 +1,995 @@
+openapi: 3.0.3
+info:
+  title: LinkedIn Talent Solutions APIs
+  version: '202611'
+  description: Sync candidates from your ATS to LinkedIn, retrieve candidate matches, and delete candidates.
+servers:
+- url: https://api.linkedin.com
+security:
+- oauth2: []
+tags:
+- name: candidates
+  description: Supports candidate batch update, delete, and read operations for RSC and CRM Connect without new customer setup compared with REST.li.
+paths:
+  /rest/candidates:batchDelete:
+    post:
+      operationId: batchDeleteCandidates
+      summary: Deletes candidates in bulk.
+      tags:
+      - candidates
+      description: |-
+        Delete up to 100 candidates in one call, identified by their keys. Upon success, all copies of data will be deleted.
+
+        Candidate deletion also deletes candidate notes, but not applications. Delete applications separately; that operation also removes application notes, stages, interview feedback, resumes, and attachments. This is unchanged from REST.li for both RSC and CRM Connect.
+
+        ## Error handling
+
+        A batch can return HTTP `200` even when individual entries fail. Inspect every item in `responses`, match it by `key`, and handle its `error` separately from an HTTP failure. An entry's numeric `code` is not an HTTP status.
+
+        | HTTP status | Failure scope | Entry code | Message or condition | Cause | Corrective action |
+        |---|---|---|---|---|---|
+        |400|Whole request|Not applicable|Invalid request|The body can't be parsed as JSON, a field has the wrong type, the batch exceeds 100 keys, or a key is missing a field or has an invalid organization URN.|Fix the request before resending. Nothing in the batch is deleted.|
+        |401 or 403|Whole request|Not applicable|Authentication or permission failure|The token is missing or invalid, or the application lacks permission.|Fix authentication or permissions before resending.|
+        |500, 503, or 504|Whole request|Not applicable|Server error, unavailability, or timeout|The outcome is unknown for every key in the batch.|Resend the delete for every affected key with backoff.|
+
+        Whole-request failures have no `responses` array. They return `Content-Type: application/json` and a JSON body with `status` (the HTTP status code as a number) and `message`. In rare cases, such as during a deployment, the body can differ. Act on the HTTP status rather than depending on the body format or parsing `message`. No `Retry-After` header is sent.
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchDeleteCandidatesRequest_Request_candidates_batchDeleteCandidates'
+            examples:
+              sample:
+                summary: Delete a candidate.
+                value:
+                  keys:
+                  - externalCandidateId: john_demo_candidate_1000
+                    integrationContext: urn:li:organization:1234
+      responses:
+        '200':
+          description: 'The batch was processed. Inspect each item in `responses`: `success` marks a completed entry and `error` describes an entry that failed. HTTP 200 does not mean every entry succeeded.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchDeleteCandidatesResponse'
+              examples:
+                sample:
+                  summary: The candidate was deleted.
+                  value:
+                    responses:
+                    - key:
+                        externalCandidateId: john_demo_candidate_1000
+                        integrationContext: urn:li:organization:1234
+                      success: {}
+        '400':
+          description: Invalid JSON, wrong field type, more than 100 keys, or a key that is missing a field or has an invalid organization URN. Nothing is deleted. Fix the request before resending. The body is JSON with `status` and `message`; in rare cases, the body can differ.
+        '401':
+          description: Missing or invalid access token. Fix authentication before resending.
+        '403':
+          description: The application lacks permission. Fix permissions before resending.
+        '500':
+          description: Server error with an unknown outcome. Resend the delete for every affected key with backoff.
+        '503':
+          description: The API is unavailable, and the outcome is unknown. Resend the delete for every affected key with backoff.
+        '504':
+          description: Timeout with an unknown outcome. Resend the delete for every affected key with backoff.
+        default:
+          description: |-
+            A whole-request failure has no `responses` array. Act on the HTTP status, not the per-entry error schema. The response has `Content-Type: application/json` and a JSON body with `status` (the HTTP status code as a number) and `message`. In rare cases, the body can differ; do not depend on its format or parse `message`. No `Retry-After` header is sent.
+  /rest/candidates:batchGet:
+    post:
+      operationId: batchGetCandidates
+      summary: Reads candidates in bulk by their compound keys.
+      tags:
+      - candidates
+      description: |-
+        Retrieve up to 100 candidates in one call, identified by their keys. Each `value` contains the candidate fields you synced, plus `matchedMembers`, `manualMatchedMember`, and `matchState`. If `matchState` is `PENDING`, resend the request for that candidate in 60 seconds.
+
+        ## Error handling
+
+        A batch can return HTTP `200` even when individual entries fail. Inspect every item in `responses`, match it by `key`, and handle its `error` separately from an HTTP failure. An entry's numeric `code` is not an HTTP status.
+
+        | HTTP status | Failure scope | Entry code | Message or condition | Cause | Corrective action |
+        |---|---|---|---|---|---|
+        |400|Whole request|Not applicable|Invalid request|The body can't be parsed as JSON, a field has the wrong type, the batch exceeds 100 keys, or a key is missing a field or has an invalid organization URN.|Fix the request before resending.|
+        |401 or 403|Whole request|Not applicable|Authentication or permission failure|The token is missing or invalid, or the application lacks permission.|Fix authentication or permissions before resending.|
+        |500, 503, or 504|Whole request|Not applicable|Server error, unavailability, or timeout|The read failed for every key in the batch.|Resend the read with backoff.|
+        |200|Individual entry|5 (NOT_FOUND)|`Candidate not found`|No candidate exists for this key.|Check the key, or sync the candidate first.|
+
+        Do not match message text as a stable error identifier.
+
+        Whole-request failures have no `responses` array. They return `Content-Type: application/json` and a JSON body with `status` (the HTTP status code as a number) and `message`. In rare cases, such as during a deployment, the body can differ. Act on the HTTP status rather than depending on the body format or parsing `message`. No `Retry-After` header is sent.
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchGetCandidatesRequest_Request_candidates_batchGetCandidates'
+            examples:
+              sample:
+                summary: Retrieve a candidate.
+                value:
+                  keys:
+                  - externalCandidateId: jdoe_test_0911_0001
+                    integrationContext: urn:li:organization:70540833
+      responses:
+        '200':
+          description: 'The batch was processed. Inspect each item in `responses`: `value` contains the candidate and `error` describes an entry that failed. HTTP 200 does not mean every entry succeeded.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchGetCandidatesResponse'
+              examples:
+                sample:
+                  summary: The candidate with its matches.
+                  value:
+                    responses:
+                    - key:
+                        externalCandidateId: jdoe_test_0911_0001
+                        integrationContext: urn:li:organization:70540833
+                      value:
+                        addresses:
+                        - line1: 31 Spooner St
+                          city: Sunnyvale
+                          geographicArea: CA
+                          geographicAreaType: STATE
+                          postalCode: '95085'
+                          country: us
+                        externalCreatedAt: '1757030587000'
+                        externalLastModifiedAt: '1757030587000'
+                        currentCompanyName: LinkedIn
+                        currentJobTitle: Partner Solution Engineer
+                        emailAddresses:
+                        - jdoe@example.com
+                        externalProfileUrl: https://example.com/jdoe-profile-1001
+                        firstName: John
+                        lastName: Doe
+                        middleInitial: L
+                        phoneNumbers:
+                        - number: 555-555-5555
+                          extension: '1234'
+                        prefix: Ms
+                        suffix: Jr
+                        matchedMembers:
+                        - urn:li:person:38x72uj1pt
+                        matchState: COMPLETED
+                notFound:
+                  summary: No candidate exists for the key.
+                  value:
+                    responses:
+                    - key:
+                        externalCandidateId: jdoe_test_0911_0002
+                        integrationContext: urn:li:organization:70540833
+                      error:
+                        code: 5
+                        message: Candidate not found
+        '400':
+          description: Invalid JSON, wrong field type, more than 100 keys, or a key that is missing a field or has an invalid organization URN. Fix the request before resending. The body is JSON with `status` and `message`; in rare cases, the body can differ.
+        '401':
+          description: Missing or invalid access token. Fix authentication before resending.
+        '403':
+          description: The application lacks permission. Fix permissions before resending.
+        '500':
+          description: Server error. Resend the read with backoff.
+        '503':
+          description: The API is unavailable. Resend the read with backoff.
+        '504':
+          description: Timeout. Resend the read with backoff.
+        default:
+          description: |-
+            A whole-request failure has no `responses` array. Act on the HTTP status, not the per-entry error schema. The response has `Content-Type: application/json` and a JSON body with `status` (the HTTP status code as a number) and `message`. In rare cases, the body can differ; do not depend on its format or parse `message`. No `Retry-After` header is sent.
+  /rest/candidates:batchUpdate:
+    post:
+      operationId: batchUpdateCandidates
+      summary: Creates or updates candidates in bulk (up to 100 per call).
+      tags:
+      - candidates
+      description: |-
+        Create or update up to 100 candidates in one call. Each envelope pairs a candidate key with its data. When updating an existing record, you must specify all available fields. Omitting a field will set it to null. An empty emailAddresses array is accepted for Prospect and One-Click Export.
+
+        ## Error handling
+
+        A batch can return HTTP `200` even when individual entries fail. Inspect every item in `responses`, match it by `key`, and handle its `error` separately from an HTTP failure. An entry's numeric `code` is not an HTTP status.
+
+        | HTTP status | Failure scope | Entry code | Message or condition | Cause | Corrective action |
+        |---|---|---|---|---|---|
+        |400|Whole request|Not applicable|Invalid request|The body can't be parsed as JSON, a field has the wrong type, an enum value isn't documented, the batch exceeds 100 envelopes, or a key is missing a field or has an invalid organization URN.|Fix the request before resending. Nothing in the batch is written.|
+        |401 or 403|Whole request|Not applicable|Authentication or permission failure|The token is missing or invalid, or the application lacks permission.|Fix authentication or permissions before resending.|
+        |500, 503, or 504|Whole request|Not applicable|Server error, unavailability, or timeout|The outcome is unknown for every key in the batch.|Resend the latest data for every affected key with backoff.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|`firstName is required`|`firstName` was omitted.|Provide `firstName` for the failed entry.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|`lastName is required`|`lastName` was omitted.|Provide `lastName` for the failed entry.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|`externalCreatedAt is required`|`externalCreatedAt` was omitted.|Provide `externalCreatedAt` for the failed entry.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|`externalLastModifiedAt is required`|`externalLastModifiedAt` was omitted.|Provide `externalLastModifiedAt` for the failed entry.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|`externalProfileUrl is required`|`externalProfileUrl` was omitted.|Provide `externalProfileUrl` for the failed entry.|
+
+        Entry messages start with the input index and key, for example `Entry at index 1 (externalCandidateId=jdoe_test_0911_0002): `. Do not match message text as a stable error identifier.
+
+        Whole-request failures have no `responses` array. They return `Content-Type: application/json` and a JSON body with `status` (the HTTP status code as a number) and `message`. In rare cases, such as during a deployment, the body can differ. Act on the HTTP status rather than depending on the body format or parsing `message`. No `Retry-After` header is sent.
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchUpdateCandidatesRequest_Request_candidates_batchUpdateCandidates'
+            examples:
+              sample:
+                summary: Create or update a candidate.
+                value:
+                  envelopes:
+                  - key:
+                      externalCandidateId: jdoe_test_0911_0001
+                      integrationContext: urn:li:organization:70540833
+                    value:
+                      addresses:
+                      - line1: 31 Spooner St
+                        city: Sunnyvale
+                        geographicArea: CA
+                        geographicAreaType: STATE
+                        postalCode: '95085'
+                        country: us
+                      externalCreatedAt: '1757030587000'
+                      externalLastModifiedAt: '1757030587000'
+                      currentCompanyName: LinkedIn
+                      currentJobTitle: Partner Solution Engineer
+                      emailAddresses:
+                      - jdoe@example.com
+                      externalProfileUrl: https://example.com/jdoe-profile-1001
+                      firstName: John
+                      lastName: Doe
+                      middleInitial: L
+                      phoneNumbers:
+                      - number: 555-555-5555
+                        extension: '1234'
+                      prefix: Ms
+                      suffix: Jr
+      responses:
+        '200':
+          description: 'The batch was processed. Inspect each item in `responses`: `success` marks a completed entry and `error` describes an entry that failed. HTTP 200 does not mean every entry succeeded.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchUpdateCandidatesResponse'
+              examples:
+                sample:
+                  summary: The candidate was created or updated.
+                  value:
+                    responses:
+                    - key:
+                        externalCandidateId: jdoe_test_0911_0001
+                        integrationContext: urn:li:organization:70540833
+                      success: {}
+                mixed:
+                  summary: The second envelope omitted externalProfileUrl.
+                  value:
+                    responses:
+                    - key:
+                        externalCandidateId: jdoe_test_0911_0001
+                        integrationContext: urn:li:organization:70540833
+                      success: {}
+                    - key:
+                        externalCandidateId: jdoe_test_0911_0002
+                        integrationContext: urn:li:organization:70540833
+                      error:
+                        code: 3
+                        message: 'Entry at index 1 (externalCandidateId=jdoe_test_0911_0002): externalProfileUrl is required'
+        '400':
+          description: Invalid JSON, wrong field type, an undocumented enum value, more than 100 envelopes, or a key that is missing a field or has an invalid organization URN. Nothing is written. Fix the request before resending. The body is JSON with `status` and `message`; in rare cases, the body can differ.
+        '401':
+          description: Missing or invalid access token. Fix authentication before resending.
+        '403':
+          description: The application lacks permission. Fix permissions before resending.
+        '500':
+          description: Server error with an unknown outcome. Resend the latest data for every affected key with backoff.
+        '503':
+          description: The API is unavailable, and the outcome is unknown. Resend the latest data for every affected key with backoff.
+        '504':
+          description: Timeout with an unknown outcome. Resend the latest data for every affected key with backoff.
+        default:
+          description: |-
+            A whole-request failure has no `responses` array. Act on the HTTP status, not the per-entry error schema. The response has `Content-Type: application/json` and a JSON body with `status` (the HTTP status code as a number) and `message`. In rare cases, the body can differ; do not depend on its format or parse `message`. No `Retry-After` header is sent.
+components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://www.linkedin.com/oauth/v2/accessToken
+          scopes: {}
+  parameters:
+    LinkedInVersion:
+      name: LinkedIn-Version
+      in: header
+      required: true
+      description: |-
+        Use API version 202611 in the documented requests.
+      schema:
+        type: string
+        pattern: ^\d{6}(\.\d{2})?$
+        example: '202611'
+  schemas:
+    Address:
+      type: object
+      description: A physical address associated with a candidate. The new value does not expose latLong.
+      properties:
+        line1:
+          type: string
+          description: First line of this address.
+        line2:
+          type: string
+          description: Second line of this address.
+        line3:
+          type: string
+          description: Third line of this address.
+        line4:
+          type: string
+          description: Fourth line of this address.
+        city:
+          type: string
+          description: City this address belongs to.
+        geographicAreaType:
+          allOf:
+          - $ref: '#/components/schemas/GeographicAreaType'
+          description: The type of the geographic area — State or Province.
+        geographicArea:
+          type: string
+          description: State or province this address belongs to.
+        postalCode:
+          type: string
+          description: Postal code of this address.
+        country:
+          type: string
+          description: The country or region this address belongs to. ISO 3166-1 alpha-2 country or region code.
+    Any:
+      type: object
+      properties:
+        '@type':
+          type: string
+      additionalProperties: true
+      description: A typed payload identified by @type.
+    BatchDeleteCandidatesRequest:
+      type: object
+      description: Request to batch delete candidates by compound key.
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/CandidateKey'
+          description: List of compound keys identifying candidates to delete. Maximum 100 per call.
+    BatchDeleteCandidatesResponse:
+      type: object
+      description: Response for a batch delete operation.
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchDeleteCandidatesResponse.BatchDeleteIndividualResponse'
+          description: Per-entity results for the delete operation.
+    BatchDeleteCandidatesResponse.BatchDeleteIndividualResponse:
+      type: object
+      description: |-
+        Per-entity result for a batch delete operation.
+
+        Exactly one of `success`, `error` must be present (result).
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/CandidateKey'
+          description: The compound key identifying this result.
+        success:
+          allOf:
+          - $ref: '#/components/schemas/Empty'
+          description: Success marker. Intentionally does not echo the entity back.
+        error:
+          allOf:
+          - $ref: '#/components/schemas/Status'
+          description: Error details on failure.
+      required:
+      - key
+      allOf:
+      - not:
+          required:
+          - success
+          - error
+      - oneOf:
+        - required:
+          - success
+        - required:
+          - error
+    BatchGetCandidatesRequest:
+      type: object
+      description: Request to batch read candidates by compound key.
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/CandidateKey'
+          description: List of compound keys identifying candidates to read. Maximum 100 per call.
+    BatchGetCandidatesResponse:
+      type: object
+      description: Response for a batch read operation. Each returned entry contains value or error.
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchGetCandidatesResponse.BatchGetIndividualResponse'
+          description: Per-entity results for the read operation.
+    BatchGetCandidatesResponse.BatchGetIndividualResponse:
+      type: object
+      description: |-
+        Per-entity result for a batch get operation.
+
+        Exactly one of `value`, `error` must be present (result).
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/CandidateKey'
+          description: The compound key identifying this result.
+        value:
+          allOf:
+          - $ref: '#/components/schemas/Candidate'
+          description: The candidate data on successful read.
+        error:
+          allOf:
+          - $ref: '#/components/schemas/Status'
+          description: |-
+            An individual read failure, such as code 5 (NOT_FOUND) when no candidate exists for the key.
+            Entry codes are canonical status codes, not HTTP statuses. Whole-request failures use HTTP 400, 401, 403, 500, 503, or 504 and have no `responses` array.
+            Whole-request failures return `Content-Type: application/json` and a JSON body with `status` (the HTTP status code as a number) and `message`. In rare cases, the body can differ; act on the HTTP status rather than depending on the body format or parsing `message`. No `Retry-After` header is sent.
+      required:
+      - key
+      allOf:
+      - not:
+          required:
+          - value
+          - error
+      - oneOf:
+        - required:
+          - value
+        - required:
+          - error
+    BatchUpdateCandidatesRequest:
+      type: object
+      description: Request to batch create/update candidates.
+      properties:
+        envelopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchUpdateCandidatesRequest.Envelope'
+          description: List of candidate envelopes to create or update. Maximum 100 per call.
+    BatchUpdateCandidatesRequest.Envelope:
+      type: object
+      description: A single envelope in a batch update request, pairing a compound key with the candidate data.
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/CandidateKey'
+          description: The compound key identifying this candidate.
+        value:
+          allOf:
+          - $ref: '#/components/schemas/Candidate'
+          description: The candidate data to create or update.
+    BatchUpdateCandidatesResponse:
+      type: object
+      description: Response for a batch update operation.
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchUpdateCandidatesResponse.BatchUpdateIndividualResponse'
+          description: Per-entity results for processed envelopes.
+    BatchUpdateCandidatesResponse.BatchUpdateIndividualResponse:
+      type: object
+      description: |-
+        Per-entity result for a batch update operation.
+
+        Exactly one of `success`, `error` must be present (result).
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/CandidateKey'
+          description: The compound key identifying this result.
+        success:
+          allOf:
+          - $ref: '#/components/schemas/Empty'
+          description: |-
+            Success marker. Intentionally does not echo the entity back — partners should not rely
+            on server-side normalization of fields they submitted.
+        error:
+          allOf:
+          - $ref: '#/components/schemas/Status'
+          description: Error details on failure.
+      required:
+      - key
+      allOf:
+      - not:
+          required:
+          - success
+          - error
+      - oneOf:
+        - required:
+          - success
+        - required:
+          - error
+    Candidate:
+      type: object
+      description: A candidate synced from your ATS or CRM. On reads, `value` also contains the response-only matching fields.
+      properties:
+        externalCreatedAt:
+          type: string
+          format: uint64
+          pattern: ^0*[1-9][0-9]*$
+          description: |-
+            The candidate creation time in the partner system. Required on create/update.
+            Use milliseconds since the Unix epoch, greater than 0. On create or update, send a JSON number or a string of digits. Strings preserve precision.
+        externalLastModifiedAt:
+          type: string
+          format: uint64
+          pattern: ^0*[1-9][0-9]*$
+          description: |-
+            The candidate modification time in the partner system. Required on create/update.
+            Use milliseconds since the Unix epoch, greater than 0 and greater than or equal to `externalCreatedAt`.
+            On create or update, send a JSON number or a string of digits. Strings preserve precision.
+        firstName:
+          type: string
+          description: The first name of the candidate. Required on create/update.
+        lastName:
+          type: string
+          description: The last name of the candidate. Required on create/update.
+        middleInitial:
+          type: string
+          description: The middle initial of the candidate.
+        prefix:
+          type: string
+          description: The prefix name of the candidate (e.g., "Mr", "Mrs", "Dr").
+        suffix:
+          type: string
+          description: The suffix name of the candidate (e.g., "Jr", "Eng", "MD").
+        currentJobTitle:
+          type: string
+          description: The candidate's current job title.
+        currentCompanyName:
+          type: string
+          description: The candidate's current company name.
+        emailAddresses:
+          type: array
+          items:
+            type: string
+          description: |-
+            The candidate's email addresses. Required on create/update. Emails must follow the `X@X.X` pattern.
+            An empty array is allowed for the Prospect use case, or for One-Click Export when you follow up by attaching the Person URN in `manualMatchedMember`.
+        phoneNumbers:
+          type: array
+          items:
+            $ref: '#/components/schemas/PhoneNumber'
+          description: The candidate's phone numbers. Required on create/update; an empty array is allowed if no phone numbers are available.
+        addresses:
+          type: array
+          items:
+            $ref: '#/components/schemas/Address'
+          description: The candidate's addresses. Required on create/update; an empty array is allowed if no addresses are available.
+        externalProfileUrl:
+          type: string
+          description: The URL of the candidate's external profile, not the LinkedIn profile. Required on create/update.
+        linkedInProfileUrl:
+          type: string
+          description: A URL pointing to the candidate's LinkedIn profile page, used to facilitate profile matching. The value cannot be empty or contain only blank spaces.
+        matchedMembers:
+          type: array
+          items:
+            type: string
+          readOnly: true
+          description: |-
+            The candidate's matched LinkedIn member URNs, scoped to your application.
+            If multiple results are present, use the first element.
+            Response only; ignored on create/update.
+            Read matchState to distinguish pending matching from matching completed with no matches. When matching completes with no matches, matchedMembers is empty or not returned.
+        manualMatchedMember:
+          type: string
+          description: |-
+            The LinkedIn Person URN received from One-Click Export. On reads, this is the candidate match specified by the customer, for example through the Profile Plugin.
+            Use this as the preferred match if present. Partner-scoped opaque PersonUrn string in the format "urn:li:person:{token}".
+            CRM Connect-only integrations accept manual matching. RSC integrations require LinkedIn to enable it for the partner application; otherwise the sync is rejected.
+        doNotContact:
+          type: boolean
+          description: Flag indicating whether the candidate has opted out of being contacted.
+        skills:
+          type: array
+          items:
+            type: string
+          description: The candidate's skills.
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/Source'
+          description: The candidate's sources.
+        tags:
+          type: array
+          items:
+            type: string
+          description: The candidate's tags.
+        matchState:
+          allOf:
+          - $ref: '#/components/schemas/Candidate.CandidateMatchState'
+          readOnly: true
+          description: Response-only matching lifecycle. PENDING means matching has not completed. COMPLETED means matching has finished; matchedMembers then contains the matches or is empty or not returned when none were found. Ignored on create/update. Do not infer matching lifecycle from matchedMembers alone.
+    Candidate.CandidateMatchState:
+      type: string
+      description: The response-only candidate matching lifecycle. PENDING means matching is incomplete; COMPLETED means matching has finished.
+      enum:
+      - PENDING
+      - COMPLETED
+    CandidateKey:
+      type: object
+      description: |-
+        Compound key for identifying a candidate.
+        Combination of (external candidate id, organization URN) uniquely identifies a candidate
+        within a partner integration.
+      properties:
+        externalCandidateId:
+          type: string
+          description: The unique identifier of this candidate within the external system.
+        integrationContext:
+          type: string
+          description: |-
+            The organization URN in the format "urn:li:organization:{id}". Identifies the customer who
+            owns the candidate data.
+    Empty:
+      type: object
+      description: An empty object.
+    GeographicAreaType:
+      type: string
+      description: |-
+        The type of the geographic area for an address.
+
+        Values:
+        - `PROVINCE`: The geographic area is a province.
+        - `STATE`: The geographic area is a state.
+      enum:
+      - UNKNOWN
+      - PROVINCE
+      - STATE
+    PhoneNumber:
+      type: object
+      description: A phone number associated with a candidate.
+      properties:
+        number:
+          type: string
+          description: The formatted phone number, no more than 25 characters long. Required on create/update.
+        extension:
+          type: string
+          description: The extension of the phone number. Formatted string.
+        countryCode:
+          type: string
+          description: |-
+            If provided, the country code must be in the ISO 3166 country code set (for example, "US", "GB", "IN").
+            If number contains a country or region prefix (e.g., "+1") and countryCode is also provided, the
+            numeric country or region prefix has higher priority.
+    Source:
+      type: object
+      description: Source information for a candidate.
+      properties:
+        sourceCategory:
+          allOf:
+          - $ref: '#/components/schemas/SourceCategory'
+          description: Category of where the candidate originated from.
+        sourceDetails:
+          type: string
+          description: Free-text details describing where the candidate originated from.
+    SourceCategory:
+      type: string
+      description: |-
+        The category of the candidate's source. UNKNOWN is rejected on create/update with HTTP 400 but can appear on reads.
+        Use OTHER for sources that do not fit another category.
+
+        Values:
+        - `LINKEDIN`: The candidate was found on LinkedIn.
+        - `EMAIL`: Email was the primary method used to source the candidate.
+        - `SOCIAL_MEDIA`: The candidate was found on a social media platform other than LinkedIn.
+        - `EVENT`: The candidate was found at an event (career fair, university campus recruiting, hackathon, etc.).
+        - `CAREER_SITE`: The candidate was sourced after engaging with the company's career site.
+        - `AGENCY`: The candidate was found and contacted by an external agency.
+        - `REFERRAL`: Candidate was referred to the company by a current employee.
+        - `INTERNAL`: Candidate is a current employee of the company (contractor under consideration for a full-time
+        position, employee transitioning into a new position at the company, etc.).
+        - `JOB_POSTING`: The candidate independently engages with or applies to a job posting.
+        - `OTHER`: Additional category for null values and sources that do not fit into any other category.
+      enum:
+      - UNKNOWN
+      - LINKEDIN
+      - EMAIL
+      - SOCIAL_MEDIA
+      - EVENT
+      - CAREER_SITE
+      - AGENCY
+      - REFERRAL
+      - INTERNAL
+      - JOB_POSTING
+      - OTHER
+    Status:
+      type: object
+      description: 'An individual entry failure, not a whole-request HTTP error. `code` uses canonical status codes, not HTTP status codes: 3 is INVALID_ARGUMENT and 5 is NOT_FOUND. These examples do not mean every operation returns these codes. `message` is developer-facing English text; do not match its exact wording. Each entry error contains only `code` and `message`. Follow the operation''s retry guidance rather than using message text to decide whether to retry.'
+      properties:
+        code:
+          type: integer
+          format: int32
+          description: Canonical status code (for example 3 = INVALID_ARGUMENT, 5 = NOT_FOUND), not an HTTP status.
+        message:
+          type: string
+          description: Developer-facing error message, in English.
+    BatchDeleteCandidatesRequest_Request_candidates_batchDeleteCandidates:
+      type: object
+      description: Request to batch delete candidates by compound key.
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/CandidateKey_Request_candidates_batchDeleteCandidates'
+          description: Keys of the candidates to delete, at most 100 per call.
+          maxItems: 100
+      required:
+      - keys
+    CandidateKey_Request_candidates_batchDeleteCandidates:
+      type: object
+      description: The compound key that identifies a candidate.
+      properties:
+        externalCandidateId:
+          type: string
+          description: Use your candidate id as the value.
+        integrationContext:
+          type: string
+          description: Use the customer's organization id as the value. The format should be `urn:li:organization:{id}`.
+      required:
+      - externalCandidateId
+      - integrationContext
+    BatchGetCandidatesRequest_Request_candidates_batchGetCandidates:
+      type: object
+      description: Request to batch read candidates by compound key.
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/CandidateKey_Request_candidates_batchGetCandidates'
+          description: Keys of the candidates to retrieve, at most 100 per call.
+          maxItems: 100
+      required:
+      - keys
+    CandidateKey_Request_candidates_batchGetCandidates:
+      type: object
+      description: The compound key that identifies a candidate.
+      properties:
+        externalCandidateId:
+          type: string
+          description: Use your candidate id as the value.
+        integrationContext:
+          type: string
+          description: Use the customer's organization id as the value. The format should be `urn:li:organization:{id}`.
+      required:
+      - externalCandidateId
+      - integrationContext
+    Address_Request_candidates_batchUpdateCandidates:
+      type: object
+      description: A candidate's address.
+      properties:
+        line1:
+          type: string
+          description: The first line of the candidate's address.
+        line2:
+          type: string
+          description: The second line of the candidate's address.
+        line3:
+          type: string
+          description: The third line of the candidate's address.
+        line4:
+          type: string
+          description: The fourth line of the candidate's address.
+        city:
+          type: string
+          description: The city of the candidate's address.
+        geographicAreaType:
+          allOf:
+          - $ref: '#/components/schemas/GeographicAreaType'
+          - enum:
+            - STATE
+            - PROVINCE
+          description: The type of the geographic area. Possible values are `STATE` and `PROVINCE`.
+        geographicArea:
+          type: string
+          description: The state or province of the candidate's address.
+        postalCode:
+          type: string
+          description: The postal code of the candidate's address.
+        country:
+          type: string
+          description: The two-character country or region code for the candidate's address.
+    BatchUpdateCandidatesRequest_Request_candidates_batchUpdateCandidates:
+      type: object
+      description: Request to batch create/update candidates.
+      properties:
+        envelopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchUpdateCandidatesRequest.Envelope_Request_candidates_batchUpdateCandidates'
+          description: Candidates to create or update, at most 100 per call.
+          maxItems: 100
+      required:
+      - envelopes
+    BatchUpdateCandidatesRequest.Envelope_Request_candidates_batchUpdateCandidates:
+      type: object
+      description: A single envelope in a batch update request, pairing a compound key with the candidate data.
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/CandidateKey_Request_candidates_batchUpdateCandidates'
+          description: The compound key identifying this candidate.
+        value:
+          allOf:
+          - $ref: '#/components/schemas/Candidate_Request_candidates_batchUpdateCandidates'
+          description: The candidate data to create or update. When updating an existing record, you must specify all
+            available fields. Omitting a field will set it to null.
+      required:
+      - key
+      - value
+    Candidate_Request_candidates_batchUpdateCandidates:
+      type: object
+      description: A candidate synced from your ATS. On reads, `value` also contains `matchedMembers` and `matchState`.
+      properties:
+        externalCreatedAt:
+          oneOf:
+          - type: string
+            pattern: ^0*[1-9][0-9]*$
+          - type: integer
+            minimum: 1
+          description: The time the record was created in your ATS, in milliseconds since the Unix epoch. Must be greater than 0.
+            Send a JSON number or a string of digits. Strings preserve precision.
+            The last-modified value must be greater than or equal to the creation value.
+        externalLastModifiedAt:
+          oneOf:
+          - type: string
+            pattern: ^0*[1-9][0-9]*$
+          - type: integer
+            minimum: 1
+          description: The time the record was last updated in your ATS, in milliseconds since the Unix epoch. Must be greater than 0
+            and greater than or equal to `externalCreatedAt`. Send a JSON number or a string of digits. Strings preserve precision.
+        firstName:
+          type: string
+          description: Candidate's first name
+        lastName:
+          type: string
+          description: Candidate's last name
+        middleInitial:
+          type: string
+          description: Candidate's middle initial
+        prefix:
+          type: string
+          description: The candidate's name prefix
+        suffix:
+          type: string
+          description: The candidate's name suffix
+        currentJobTitle:
+          type: string
+          description: Candidate's current job title
+        currentCompanyName:
+          type: string
+          description: Name of the candidate's current employer
+        emailAddresses:
+          type: array
+          items:
+            type: string
+          description: 'List of candidate email addresses. Emails must follow `X@X.X` pattern. May be an empty array
+            for the Prospect use case, or for One-Click Export when you follow up by attaching the Person URN in `manualMatchedMember`.'
+        phoneNumbers:
+          type: array
+          items:
+            $ref: '#/components/schemas/PhoneNumber_Request_candidates_batchUpdateCandidates'
+          description: A list of the candidate's phone numbers. May be an empty array if not available
+        addresses:
+          type: array
+          items:
+            $ref: '#/components/schemas/Address_Request_candidates_batchUpdateCandidates'
+          description: A list of the candidate's addresses. May be an empty array if not available.
+        externalProfileUrl:
+          type: string
+          description: Link to Profile in RSC. A URL that points to the candidate's external profile page, other than
+            the LinkedIn profile
+        linkedInProfileUrl:
+          type: string
+          description: A URL that points to the candidate's LinkedIn profile page. Can be used to facilitate profile
+            matching within LinkedIn. String value cannot be empty or blank spaces
+        matchedMembers:
+          type: array
+          items:
+            type: string
+          description: LinkedIn's algorithmic profile matches for this candidate. If multiple results are present, you
+            should use the first element. Response only; ignored on create or update.
+          readOnly: true
+        manualMatchedMember:
+          type: string
+          description: LinkedIn Person URN received from One-Click Export. On reads, this is the candidate match specified
+            by the customer (for example, via the Profile Plugin). Use this as the preferred match if present. CRM Connect-only integrations accept manual matching; RSC integrations require LinkedIn to enable it for the partner application.
+        doNotContact:
+          type: boolean
+          description: The candidate's contact preference. A value of true means do not contact the candidate.
+        skills:
+          type: array
+          items:
+            type: string
+          description: Candidate's skills.
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/Source_Request_candidates_batchUpdateCandidates'
+          description: List of Candidate's source.
+        tags:
+          type: array
+          items:
+            type: string
+          description: Candidate's tags.
+        matchState:
+          allOf:
+          - $ref: '#/components/schemas/Candidate.CandidateMatchState'
+          description: '`PENDING` when matching hasn''t yet occurred. `COMPLETED` when matching has finished; `matchedMembers`
+            is then empty or not returned if no matches could be found. Response only; ignored on create or update.'
+          readOnly: true
+      required:
+      - addresses
+      - emailAddresses
+      - externalCreatedAt
+      - externalLastModifiedAt
+      - externalProfileUrl
+      - firstName
+      - lastName
+      - phoneNumbers
+    CandidateKey_Request_candidates_batchUpdateCandidates:
+      type: object
+      description: The compound key that identifies a candidate.
+      properties:
+        externalCandidateId:
+          type: string
+          description: Use your candidate id as the value.
+        integrationContext:
+          type: string
+          description: Use the customer's organization id as the value. The format should be `urn:li:organization:{id}`.
+      required:
+      - externalCandidateId
+      - integrationContext
+    PhoneNumber_Request_candidates_batchUpdateCandidates:
+      type: object
+      description: A phone number associated with a candidate.
+      properties:
+        number:
+          type: string
+          description: Formatted String of the phone number. The length should be no more than 25.
+          maxLength: 25
+        extension:
+          type: string
+          description: Formatted String of the extension
+        countryCode:
+          type: string
+          description: If provided, countryCode must be an ISO 3166 country code. If number includes a numeric country code
+            (for example, +1), that code takes priority over countryCode (for example, GB).
+      required:
+      - number
+    Source_Request_candidates_batchUpdateCandidates:
+      type: object
+      description: Source information for a candidate.
+      properties:
+        sourceCategory:
+          allOf:
+          - $ref: '#/components/schemas/SourceCategory'
+          - not:
+              enum:
+              - UNKNOWN
+          description: Category of where the candidate originated from.
+        sourceDetails:
+          type: string
+          description: Where the candidate originated from.
+      required:
+      - sourceCategory
+      - sourceDetails

@@ -3,6 +3,9 @@ The easiest way to get started using the Recruiter System Connect APIs is to use
 The following steps outline the necessary actions in order to install Postman and gain certainty that everything is working as it should be.
 <br>If you prefer, you can explore our API with other tools like curl.
 
+> [!NOTE]
+> This collection covers the earlier REST.li APIs. For the versioned REST APIs (`LinkedIn-Version: 202611` and later), import the OpenAPI specifications in the [`openapi`](../openapi/README.md) folder into Postman. Postman generates a collection from each specification.
+
 [IMPORTANT] PLEASE NOTE THAT POSTMAN IS AN INDEPENDENT ENTITY AND IS NOT AFFILIATED WITH LINKEDIN. LINKEDIN IS PROVIDING THE FOLLOWING RESOURCES TO SUPPORT YOUR USE OF THE POSTMAN SERVICES BUT ULTIMATELY, ANY USE OF THIRD PARTY SERVICES, SUCH AS THE POSTMAN SERVICES, IS AT YOUR OWN DISCRETION AND RISK. LINKEDIN DOES NOT ENDORSE OR VET THE POSTMAN SERVICES AND IS NOT RESPONSIBLE FOR ANY DAMAGE OR LOSS OF DATA RESULTING FROM YOUR USE OF THIRD PARTY SERVICES. NOTHING HEREIN SHALL RESTRICT LINKEDIN'S ABILITY TO ENFORCE ALL OF ITS RIGHTS UNDER ITS AGREEMENTS WITH YOU.
 
 ## Install Postman

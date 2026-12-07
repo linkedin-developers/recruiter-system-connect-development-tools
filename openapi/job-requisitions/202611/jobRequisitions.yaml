@@ -1,0 +1,1181 @@
+openapi: 3.0.3
+info:
+  title: LinkedIn Talent Solutions APIs
+  version: '202611'
+servers:
+- url: https://api.linkedin.com
+security:
+- oauth2: []
+tags:
+- name: jobRequisitions
+  description: Supports batch update (create/update) and batch delete operations.
+paths:
+  /rest/jobRequisitions:batchDelete:
+    post:
+      operationId: batchDeleteJobRequisitions
+      summary: Deletes job requisitions in bulk.
+      tags:
+      - jobRequisitions
+      description: |-
+        Deletes job requisitions in bulk.
+        A successful entry acknowledges the delete operation; it is not proof of physical erasure of every stored or downstream copy.
+
+        ## Error handling
+
+        A batch can return HTTP `200` even when individual entries fail. Inspect every item in `responses`, match it by `key`, and handle its `error` separately from an HTTP failure. An entry's numeric `code` is not an HTTP status.
+
+        | HTTP status | Failure scope | Entry code | Message or condition | Cause | Corrective action |
+        |---|---|---|---|---|---|
+        |400|Whole request|Not applicable|Batch exceeds 100 items|More than 100 keys were submitted.|Split the input into batches of at most 100 keys; resending the oversized batch will fail again.|
+        |400|Whole request|Not applicable|Invalid delete key|A key has a malformed integrationContext, a nonnumeric organization ID, or a non-organization URN.|Correct keys[].integrationContext to urn:li:organization:<numeric-id>. Do not expect a per-entry code 3 for this validation failure; it fails the whole request.|
+        |400|Whole request|Not applicable|Invalid request format or keys|Invalid JSON, wrong field types, missing key fields, or mixed organizations.|Correct the request; nothing in the batch is written.|
+        |401|Whole request|Not applicable|Invalid token|The token is missing or invalid.|Correct authentication before resending.|
+        |403|Whole request|Not applicable|Access denied|The application cannot make the call or has no ATS integration with the organization.|Correct access before resending.|
+        |500, 503, or 504|Whole request|Not applicable|Server failure or timeout|Every key has an unknown outcome.|Resend the latest state for every affected key with backoff.|
+
+        ### Error response examples
+
+        Entry code `5` means the requisition does not exist or is already deleted. No further delete is needed for that key. Entry code `13` means a storage failure; retry the key with backoff. A malformed key fails the whole request.
+
+        Whole-request failures return HTTP 400, 401, 403, 500, 503, or 504 with application/json, numeric HTTP status, and message. Rare failures can return a different body. Act on HTTP status, not message text; these are not entry codes. No Retry-After header is sent.
+
+        REST.li-created requisitions use the same identifiers and storage; use the developer application that created the record.
+
+        ### Recovery
+
+        Retry entry code `13` with backoff. If a delete returns entry code `5`, no further delete is needed for that key. Fix HTTP `400`, `401`, and `403` failures before resending. After HTTP `500`, `503`, `504`, or a dropped connection, resend the latest state for every affected key with backoff. Never resend an older version after a newer one. There is no public read endpoint, idempotency key, automatic retry, or exactly-once guarantee.
+
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/BatchDeleteJobRequisitionsRequest'
+              - type: object
+                properties:
+                  keys:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/JobRequisitionKey'
+                    maxItems: 100
+            examples:
+              synthetic:
+                summary: Example request; replace placeholders before sending.
+                value:
+                  keys:
+                  - externalJobRequisitionId: '{externalJobRequisitionId}'
+                    integrationContext: urn:li:organization:123
+      responses:
+        '200':
+          description: 'The batch was processed. Inspect each item in `responses`: `success` marks a completed entry and `error` describes an entry that failed. HTTP 200 does not mean every entry succeeded.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchDeleteJobRequisitionsResponse'
+              examples:
+                synthetic:
+                  summary: Example successful response.
+                  value:
+                    responses:
+                    - key:
+                        externalJobRequisitionId: '{externalJobRequisitionId}'
+                        integrationContext: urn:li:organization:123
+                      success: {}
+        '400':
+          description: Invalid JSON, wrong field type, more than 100 items, missing or malformed key fields, or keys for different organizations. Nothing is written. Correct the request before resending.
+        '401':
+          description: Missing or invalid access token. Correct authentication before resending.
+        '403':
+          description: The application is not allowed to call this operation or has no ATS integration with the organization. Correct access before resending.
+        '500':
+          description: Server error with an unknown outcome. Resend the latest state for every affected key with backoff.
+        '503':
+          description: Backend unavailability with an unknown outcome. Resend the latest state for every affected key with backoff.
+        '504':
+          description: Timeout with an unknown outcome. Resend the latest state for every affected key with backoff.
+  /rest/jobRequisitions:batchUpdate:
+    post:
+      operationId: batchUpdateJobRequisitions
+      summary: Creates or updates job requisitions in bulk (up to 100 per call).
+      tags:
+      - jobRequisitions
+      description: |-
+        Creates or updates job requisitions in bulk (up to 100 per call).
+        Partners use this to sync requisition data from their ATS to LinkedIn.
+        Create and update use the same omission rules. Each call replaces the whole requisition, not just the fields you provide. If you omit requisitionType, the stored value is STANDARD. If you omit industries, the stored value is []. If you provide compensation but omit compensation.visible, the stored value is true. Other omitted optional fields and lists are cleared, not retained.
+
+        ## Error handling
+
+        A batch can return HTTP `200` even when individual entries fail. Inspect every item in `responses`, match it by `key`, and handle its `error` separately from an HTTP failure. An entry's numeric `code` is not an HTTP status.
+
+        | HTTP status | Failure scope | Entry code | Message or condition | Cause | Corrective action |
+        |---|---|---|---|---|---|
+        |400|Whole request|Not applicable|Batch exceeds 100 items|More than 100 envelopes were submitted.|Split the input into batches of at most 100 envelopes; resending the oversized batch will fail again.|
+        |400|Whole request|Not applicable|Invalid update key|An envelope key has a malformed integrationContext, a nonnumeric organization ID, or a non-organization URN.|Correct envelopes[].key.integrationContext to urn:li:organization:<numeric-id>. One malformed key fails the entire request, not just that entry.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|`title is required`|envelopes[].value.title is absent or an empty string.|Provide a nonempty title for the failed entry; leave already-successful entries out of the corrected submission.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|`accessRestricted (isAccessRestricted in v20260501/v20260901) is required`|envelopes[].value.accessRestricted was omitted.|Send an explicit boolean; false is a provided value and is not the same as omitting the field.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|`externalCreatedAt is required`|envelopes[].value.externalCreatedAt was omitted.|Provide the source-system creation timestamp in UTC epoch milliseconds as a JSON number or decimal string.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|`externalLastModifiedAt is required`|envelopes[].value.externalLastModifiedAt was omitted.|Provide the source-system last-modified timestamp in UTC epoch milliseconds as a JSON number or decimal string.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|`numberOfOpenings is required`|envelopes[].value.numberOfOpenings was omitted.|Provide the numberOfOpenings field.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|`requisitionStatus is required`|envelopes[].value.requisitionStatus was omitted.|Provide a supported requisitionStatus value from the resource reference.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|`Owner emailAddress is required`|An object in envelopes[].value.owners[] omits emailAddress.|Provide emailAddress on each submitted owner.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|Malformed location or industry URN|A provided locationGeoUrn does not use urn:li:geo:<integer-id>, or an industry does not use urn:li:industry:<integer-id>.|Correct the URN prefix and numeric ID in the failed entry. Do not change integrationContext to a geo or industry URN.|
+        |400|Whole request|Not applicable|Invalid request format or keys|Invalid JSON, wrong field types, unlisted enum values including UNKNOWN, missing key fields, or mixed organizations.|Correct the request; nothing in the batch is written.|
+        |401|Whole request|Not applicable|Invalid token|The token is missing or invalid.|Correct authentication before resending.|
+        |403|Whole request|Not applicable|Access denied|The application cannot make the call or has no ATS integration with the organization.|Correct access before resending.|
+        |500, 503, or 504|Whole request|Not applicable|Server failure or timeout|Every key has an unknown outcome.|Resend the latest state for every affected key with backoff.|
+
+        ### Error response examples
+
+        Under the HTTP `200` response, select a validation-error example to see a failed entry's JSON structure. Message text can include an input index and key; do not use exact text as a stable error identifier.
+
+        Whole-request failures return HTTP 400, 401, 403, 500, 503, or 504 with application/json, numeric HTTP status, and message. Rare failures can return a different body. Act on HTTP status, not message text; these are not entry codes. No Retry-After header is sent.
+
+        REST.li-created requisitions use the same identifiers and storage; use the developer application that created the record.
+
+        ### Recovery
+
+        Correct entry code `3` errors before resending only those requisitions. Retry entry code `13` with backoff. If a delete returns entry code `5`, no further delete is needed for that key. Fix HTTP `400`, `401`, and `403` failures before resending. After HTTP `500`, `503`, `504`, or a dropped connection, resend the latest state for every affected key with backoff. Never resend an older version after a newer one. There is no public read endpoint, idempotency key, automatic retry, or exactly-once guarantee.
+
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/BatchUpdateJobRequisitionsRequest'
+              - type: object
+                properties:
+                  envelopes:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/BatchUpdateJobRequisitionsRequest.Envelope'
+                    maxItems: 100
+            examples:
+              synthetic:
+                summary: Example request; replace placeholders before sending.
+                value:
+                  envelopes:
+                  - key:
+                      externalJobRequisitionId: '{externalJobRequisitionId}'
+                      integrationContext: urn:li:organization:123
+                    value:
+                      accessRestricted: false
+                      title: '{title}'
+                      description: '{description}'
+                      externalCreatedAt: '1767225600000'
+                      externalLastModifiedAt: '1767312000000'
+                      targetedStartAt: '1798761600000'
+                      locations:
+                      - locationName: '{locationName}'
+                        locationGeoUrn: urn:li:geo:103644278
+                        locationType: PRIMARY
+                      basicSkills:
+                      - '{basicSkills}'
+                      preferredSkills:
+                      - '{preferredSkills}'
+                      categories:
+                      - ACCT
+                      workplaceTypes:
+                      - ONSITE
+                      industries:
+                      - urn:li:industry:4
+                      compensation:
+                        compensations:
+                        - period: YEARLY
+                          type: BASE_SALARY
+                          value:
+                            range:
+                              start:
+                                amount: '100000'
+                                currencyCode: USD
+                              end:
+                                amount: '150000'
+                                currencyCode: USD
+                        visible: false
+                      employmentStatus: FULL_TIME
+                      experienceLevel: NOT_APPLICABLE
+                      hiredCount: 0
+                      requisitionStatus: OPEN
+                      requisitionType: STANDARD
+                      owners:
+                      - firstName: '{firstName}'
+                        lastName: '{lastName}'
+                        emailAddress: recruiter@example.com
+                        ownerType: PRIMARY
+                      numberOfOpenings: 0
+                      parentRequisitionId: '{parentRequisitionId}'
+                      vanityIdentifier: '{vanityIdentifier}'
+      responses:
+        '200':
+          description: |-
+            The batch was processed. Inspect each item in `responses`: `success` marks a completed entry and `error` describes an entry that failed. HTTP 200 does not mean every entry succeeded.
+
+            These validation failures affect an individual entry, not the HTTP status. Codes in this table are canonical status codes, not HTTP statuses. Correct that entry and resubmit it; do not resend entries already reported successful. Other entries can succeed in the same batch.
+
+            Entry messages can prefix the validation message with the input index and key. The table shows known validation causes, not an exhaustive error list. Do not match message text as a stable error identifier.
+
+            | Failure scope | Error or condition | Why it happens | What to do |
+            |---|---|---|---|
+            |Entry: code 3 (INVALID_ARGUMENT)|Missing or empty title<br/>`title is required`|envelopes[].value.title is absent or an empty string.|Provide a nonempty title for the failed entry; leave already-successful entries out of the corrected submission.|
+            |Entry: code 3 (INVALID_ARGUMENT)|Missing access restriction setting<br/>`accessRestricted (isAccessRestricted in v20260501/v20260901) is required`|envelopes[].value.accessRestricted was omitted.|Send an explicit boolean; false is a provided value and is not the same as omitting the field.|
+            |Entry: code 3 (INVALID_ARGUMENT)|Missing creation timestamp<br/>`externalCreatedAt is required`|envelopes[].value.externalCreatedAt was omitted.|Provide the source-system creation timestamp in UTC epoch milliseconds as a JSON number or decimal string.|
+            |Entry: code 3 (INVALID_ARGUMENT)|Missing modification timestamp<br/>`externalLastModifiedAt is required`|envelopes[].value.externalLastModifiedAt was omitted.|Provide the source-system last-modified timestamp in UTC epoch milliseconds as a JSON number or decimal string.|
+            |Entry: code 3 (INVALID_ARGUMENT)|Missing number of openings<br/>`numberOfOpenings is required`|envelopes[].value.numberOfOpenings was omitted.|Provide the numberOfOpenings field.|
+            |Entry: code 3 (INVALID_ARGUMENT)|Missing requisition status<br/>`requisitionStatus is required`|envelopes[].value.requisitionStatus was omitted.|Provide a supported requisitionStatus value from the resource reference.|
+            |Entry: code 3 (INVALID_ARGUMENT)|Owner has no emailAddress field<br/>`Owner emailAddress is required`|An object in envelopes[].value.owners[] omits emailAddress.|Provide emailAddress on each submitted owner.|
+            |Entry: code 3 (INVALID_ARGUMENT)|Malformed location or industry URN|A provided locationGeoUrn does not use urn:li:geo:<integer-id>, or an industry does not use urn:li:industry:<integer-id>.|Correct the URN prefix and numeric ID in the failed entry. Do not change integrationContext to a geo or industry URN.|
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchUpdateJobRequisitionsResponse'
+              examples:
+                synthetic:
+                  summary: Example successful response.
+                  value:
+                    responses:
+                    - key:
+                        externalJobRequisitionId: '{externalJobRequisitionId}'
+                        integrationContext: urn:li:organization:123
+                      success: {}
+                syntheticMixed:
+                  summary: Example mixed result illustrating Missing or empty title.
+                  value:
+                    responses:
+                    - key:
+                        externalJobRequisitionId: '{externalJobRequisitionId}'
+                        integrationContext: urn:li:organization:123
+                      success: {}
+                    - key:
+                        externalJobRequisitionId: '{failed_externalJobRequisitionId}'
+                        integrationContext: urn:li:organization:123
+                      error:
+                        code: 3
+                        message: 'Entry at index 1 (externalJobRequisitionId={failed_externalJobRequisitionId}): title is required'
+                validationError3:
+                  summary: Missing or empty title (example)
+                  description: |-
+                    When: envelopes[].value.title is absent or an empty string.
+
+                    Action: Provide a nonempty title for the failed entry; leave already-successful entries out of the corrected submission.
+
+                    HTTP 200 contains a failed entry, not a whole-request HTTP error.
+                  value:
+                    responses:
+                    - key:
+                        externalJobRequisitionId: '{failed_externalJobRequisitionId}'
+                        integrationContext: urn:li:organization:123
+                      error:
+                        code: 3
+                        message: 'Entry at index 0 (externalJobRequisitionId={failed_externalJobRequisitionId}): title is required'
+                validationError4:
+                  summary: Missing access restriction setting (example)
+                  description: |-
+                    When: envelopes[].value.accessRestricted was omitted.
+
+                    Action: Send an explicit boolean; false is a provided value and is not the same as omitting the field.
+
+                    HTTP 200 contains a failed entry, not a whole-request HTTP error.
+                  value:
+                    responses:
+                    - key:
+                        externalJobRequisitionId: '{failed_externalJobRequisitionId}'
+                        integrationContext: urn:li:organization:123
+                      error:
+                        code: 3
+                        message: 'Entry at index 0 (externalJobRequisitionId={failed_externalJobRequisitionId}): accessRestricted (isAccessRestricted in v20260501/v20260901) is required'
+                validationError5:
+                  summary: Missing creation timestamp (example)
+                  description: |-
+                    When: envelopes[].value.externalCreatedAt was omitted.
+
+                    Action: Provide the source-system creation timestamp in UTC epoch milliseconds as a JSON number or decimal string.
+
+                    HTTP 200 contains a failed entry, not a whole-request HTTP error.
+                  value:
+                    responses:
+                    - key:
+                        externalJobRequisitionId: '{failed_externalJobRequisitionId}'
+                        integrationContext: urn:li:organization:123
+                      error:
+                        code: 3
+                        message: 'Entry at index 0 (externalJobRequisitionId={failed_externalJobRequisitionId}): externalCreatedAt is required'
+                validationError6:
+                  summary: Missing modification timestamp (example)
+                  description: |-
+                    When: envelopes[].value.externalLastModifiedAt was omitted.
+
+                    Action: Provide the source-system last-modified timestamp in UTC epoch milliseconds as a JSON number or decimal string.
+
+                    HTTP 200 contains a failed entry, not a whole-request HTTP error.
+                  value:
+                    responses:
+                    - key:
+                        externalJobRequisitionId: '{failed_externalJobRequisitionId}'
+                        integrationContext: urn:li:organization:123
+                      error:
+                        code: 3
+                        message: 'Entry at index 0 (externalJobRequisitionId={failed_externalJobRequisitionId}): externalLastModifiedAt is required'
+                validationError7:
+                  summary: Missing number of openings (example)
+                  description: |-
+                    When: envelopes[].value.numberOfOpenings was omitted.
+
+                    Action: Provide the numberOfOpenings field.
+
+                    HTTP 200 contains a failed entry, not a whole-request HTTP error.
+                  value:
+                    responses:
+                    - key:
+                        externalJobRequisitionId: '{failed_externalJobRequisitionId}'
+                        integrationContext: urn:li:organization:123
+                      error:
+                        code: 3
+                        message: 'Entry at index 0 (externalJobRequisitionId={failed_externalJobRequisitionId}): numberOfOpenings is required'
+                validationError8:
+                  summary: Missing requisition status (example)
+                  description: |-
+                    When: envelopes[].value.requisitionStatus was omitted.
+
+                    Action: Provide a supported requisitionStatus value from the resource reference.
+
+                    HTTP 200 contains a failed entry, not a whole-request HTTP error.
+                  value:
+                    responses:
+                    - key:
+                        externalJobRequisitionId: '{failed_externalJobRequisitionId}'
+                        integrationContext: urn:li:organization:123
+                      error:
+                        code: 3
+                        message: 'Entry at index 0 (externalJobRequisitionId={failed_externalJobRequisitionId}): requisitionStatus is required'
+                validationError9:
+                  summary: Owner has no emailAddress field (example)
+                  description: |-
+                    When: An object in envelopes[].value.owners[] omits emailAddress.
+
+                    Action: Provide emailAddress on each submitted owner.
+
+                    HTTP 200 contains a failed entry, not a whole-request HTTP error.
+                  value:
+                    responses:
+                    - key:
+                        externalJobRequisitionId: '{failed_externalJobRequisitionId}'
+                        integrationContext: urn:li:organization:123
+                      error:
+                        code: 3
+                        message: 'Entry at index 0 (externalJobRequisitionId={failed_externalJobRequisitionId}): Owner emailAddress is required'
+        '400':
+          description: Invalid JSON, wrong field type, unsupported enum (including UNKNOWN), more than 100 items, missing or malformed key fields, or keys for different organizations. Nothing is written. Correct the request before resending.
+        '401':
+          description: Missing or invalid access token. Correct authentication before resending.
+        '403':
+          description: The application is not allowed to call this operation or has no ATS integration with the organization. Correct access before resending.
+        '500':
+          description: Server error with an unknown outcome. Resend the latest state for every affected key with backoff.
+        '503':
+          description: Backend unavailability with an unknown outcome. Resend the latest state for every affected key with backoff.
+        '504':
+          description: Timeout with an unknown outcome. Resend the latest state for every affected key with backoff.
+components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://www.linkedin.com/oauth/v2/accessToken
+          scopes: {}
+  parameters:
+    LinkedInVersion:
+      name: LinkedIn-Version
+      in: header
+      required: true
+      description: |-
+        API version in yyyyMM (or yyyyMM.pp) format: 202611 or later, until this contract changes.
+
+        Minimum API version: 202611.
+      schema:
+        type: string
+        pattern: ^\d{6}(\.\d{2})?$
+        example: '202611'
+    RestliProtocolVersion:
+      name: X-Restli-Protocol-Version
+      in: header
+      required: false
+      schema:
+        type: string
+        enum:
+        - 2.0.0
+  schemas:
+    Any:
+      type: object
+      properties:
+        '@type':
+          type: string
+      additionalProperties: true
+      description: A typed payload identified by @type.
+    BatchDeleteJobRequisitionsRequest:
+      type: object
+      description: Request to batch delete job requisitions.
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobRequisitionKey'
+          description: List of compound keys identifying job requisitions to delete. An empty list deletes nothing and returns no results.
+      required:
+      - keys
+    BatchDeleteJobRequisitionsResponse:
+      type: object
+      description: Response for a batch delete operation.
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchDeleteJobRequisitionsResponse.BatchDeleteIndividualResponse'
+          description: Results for requisitions in the delete request.
+    BatchDeleteJobRequisitionsResponse.BatchDeleteIndividualResponse:
+      type: object
+      description: |-
+        Result for one requisition in a batch delete operation.
+
+        Exactly one of `success`, `error` must be present (result).
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/JobRequisitionKey'
+          description: The compound key identifying this result.
+        success:
+          allOf:
+          - $ref: '#/components/schemas/Empty'
+          description: Success marker. The response does not return the requisition.
+        error:
+          allOf:
+          - $ref: '#/components/schemas/Status'
+          description: Error details on failure.
+      required:
+      - key
+      allOf:
+      - not:
+          required:
+          - success
+          - error
+      - oneOf:
+        - required:
+          - success
+        - required:
+          - error
+    BatchUpdateJobRequisitionsRequest:
+      type: object
+      description: Request to batch create/update job requisitions.
+      properties:
+        envelopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchUpdateJobRequisitionsRequest.Envelope'
+          description: List of job requisition envelopes to create or update. Maximum 100 per call. An empty list writes nothing and returns no results.
+      required:
+      - envelopes
+    BatchUpdateJobRequisitionsRequest.Envelope:
+      type: object
+      description: A single envelope in a batch update request, pairing a compound key with the requisition data.
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/JobRequisitionKey'
+          description: The compound key identifying this job requisition.
+        value:
+          allOf:
+          - $ref: '#/components/schemas/JobRequisition'
+          description: The job requisition data to create or update.
+      required:
+      - key
+      - value
+    BatchUpdateJobRequisitionsResponse:
+      type: object
+      description: Response for a batch update operation.
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchUpdateJobRequisitionsResponse.BatchUpdateIndividualResponse'
+          description: Results for requisitions in successfully processed update envelopes.
+    BatchUpdateJobRequisitionsResponse.BatchUpdateIndividualResponse:
+      type: object
+      description: |-
+        Result for one requisition in a batch update operation.
+
+        Exactly one of `success`, `error` must be present (result).
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/JobRequisitionKey'
+          description: The compound key identifying this result.
+        success:
+          allOf:
+          - $ref: '#/components/schemas/Empty'
+          description: |-
+            Success marker. The response does not return the requisition or its stored field values.
+        error:
+          allOf:
+          - $ref: '#/components/schemas/Status'
+          description: Error details on failure.
+      required:
+      - key
+      allOf:
+      - not:
+          required:
+          - success
+          - error
+      - oneOf:
+        - required:
+          - success
+        - required:
+          - error
+    Compensation:
+      type: object
+      description: A single compensation entry.
+      properties:
+        period:
+          allOf:
+          - $ref: '#/components/schemas/CompensationPeriod'
+          - type: string
+            enum:
+            - YEARLY
+            - MONTHLY
+            - SEMIMONTHLY
+            - QUARTERLY
+            - BIWEEKLY
+            - WEEKLY
+            - DAILY
+            - HOURLY
+            - ONCE
+            - MILE
+          description: Period in which compensation is paid.
+        type:
+          allOf:
+          - $ref: '#/components/schemas/CompensationType'
+          - type: string
+            enum:
+            - BASE_SALARY
+            - TIPS
+            - COMMISSION
+            - PROFIT_SHARING
+            - STOCK_OPTIONS
+            - STOCK
+            - BONUS
+            - SIGN_ON_BONUS
+            - OVER_TIME
+            - OTHER
+          description: Type of compensation.
+        value:
+          allOf:
+          - $ref: '#/components/schemas/MoneyAmountValue'
+          description: The compensation amount (range or exact).
+      required:
+      - period
+      - type
+      - value
+    CompensationPeriod:
+      type: string
+      description: |-
+        Period in which compensation is paid.
+
+        Values:
+        - `UNKNOWN`: Unknown or unspecified compensation period.
+        - `YEARLY`: Paid yearly.
+        - `MONTHLY`: Paid monthly.
+        - `SEMIMONTHLY`: Paid semi-monthly (twice per month).
+        - `QUARTERLY`: Paid quarterly.
+        - `BIWEEKLY`: Paid biweekly (every two weeks).
+        - `WEEKLY`: Paid weekly.
+        - `DAILY`: Paid daily.
+        - `HOURLY`: Paid hourly.
+        - `ONCE`: One-time payment.
+        - `MILE`: Per mile.
+      enum:
+      - UNKNOWN
+      - YEARLY
+      - MONTHLY
+      - SEMIMONTHLY
+      - QUARTERLY
+      - BIWEEKLY
+      - WEEKLY
+      - DAILY
+      - HOURLY
+      - ONCE
+      - MILE
+    CompensationType:
+      type: string
+      description: |-
+        Type of compensation.
+
+        Values:
+        - `UNKNOWN`: Unknown or unspecified compensation type.
+        - `BASE_SALARY`: Base salary.
+        - `TIPS`: Tips.
+        - `COMMISSION`: Commission-based compensation.
+        - `PROFIT_SHARING`: Profit sharing.
+        - `STOCK_OPTIONS`: Stock options.
+        - `STOCK`: Stock grants.
+        - `BONUS`: Bonus compensation.
+        - `SIGN_ON_BONUS`: Sign-on bonus.
+        - `OVER_TIME`: Overtime pay.
+        - `OTHER`: Other compensation type.
+      enum:
+      - UNKNOWN
+      - BASE_SALARY
+      - TIPS
+      - COMMISSION
+      - PROFIT_SHARING
+      - STOCK_OPTIONS
+      - STOCK
+      - BONUS
+      - SIGN_ON_BONUS
+      - OVER_TIME
+      - OTHER
+    EmploymentStatus:
+      type: string
+      description: |-
+        Employment status of a job position.
+
+        Values:
+        - `UNKNOWN`: Unknown or unspecified employment status.
+        - `FULL_TIME`: Full-time employment.
+        - `PART_TIME`: Part-time employment.
+        - `CONTRACT`: Contract-based employment.
+        - `TEMPORARY`: Temporary employment.
+        - `INTERNSHIP`: Internship.
+        - `VOLUNTEER`: Volunteer position.
+        - `OTHER`: Other employment status.
+        - `TEST`: Test position. Do not rely on this value being accepted.
+      enum:
+      - UNKNOWN
+      - FULL_TIME
+      - PART_TIME
+      - CONTRACT
+      - TEMPORARY
+      - INTERNSHIP
+      - VOLUNTEER
+      - OTHER
+      - TEST
+    Empty:
+      type: object
+      description: An empty object.
+    ExperienceLevel:
+      type: string
+      description: |-
+        Experience level for a job position.
+
+        Values:
+        - `UNKNOWN`: Unknown or unspecified experience level.
+        - `NOT_APPLICABLE`: Not applicable.
+        - `ENTRY_LEVEL`: Entry level.
+        - `ASSOCIATE`: Associate level.
+        - `MID_SENIOR_LEVEL`: Mid-senior level.
+        - `DIRECTOR`: Director level.
+        - `EXECUTIVE`: Executive level.
+        - `INTERNSHIP`: Internship level.
+      enum:
+      - UNKNOWN
+      - NOT_APPLICABLE
+      - ENTRY_LEVEL
+      - ASSOCIATE
+      - MID_SENIOR_LEVEL
+      - DIRECTOR
+      - EXECUTIVE
+      - INTERNSHIP
+    JobFunction:
+      type: string
+      description: |-
+        Job function categories for a job requisition.
+
+        Values:
+        - `UNKNOWN`: Unknown or unspecified job function.
+        - `ACCT`: Accounting / Auditing.
+        - `ADM`: Administrative.
+        - `ADVR`: Advertising.
+        - `ANLS`: Analyst.
+        - `ART`: Art / Creative.
+        - `BD`: Business Development.
+        - `CNSL`: Consulting.
+        - `CUST`: Customer Service.
+        - `DIST`: Distribution.
+        - `DSGN`: Design.
+        - `EDU`: Education.
+        - `ENG`: Engineering.
+        - `FIN`: Finance.
+        - `GENB`: General Business.
+        - `HCPR`: HealthCare Provider.
+        - `HR`: Human Resources.
+        - `IT`: Information Technology.
+        - `LGL`: Legal.
+        - `MGMT`: Management.
+        - `MNFC`: Manufacturing.
+        - `MRKT`: Marketing.
+        - `PR`: Public Relations.
+        - `PRCH`: Purchasing.
+        - `PRDM`: Product Management.
+        - `PRJM`: Project Management.
+        - `PROD`: Production.
+        - `QA`: Quality Assurance.
+        - `RSCH`: Research.
+        - `SALE`: Sales.
+        - `SCI`: Science.
+        - `STRA`: Strategy / Planning.
+        - `SUPL`: Supply chain.
+        - `TRNG`: Training.
+        - `WRT`: Writing / Editing.
+        - `OTHR`: Other.
+      enum:
+      - UNKNOWN
+      - ACCT
+      - ADM
+      - ADVR
+      - ANLS
+      - ART
+      - BD
+      - CNSL
+      - CUST
+      - DIST
+      - DSGN
+      - EDU
+      - ENG
+      - FIN
+      - GENB
+      - HCPR
+      - HR
+      - IT
+      - LGL
+      - MGMT
+      - MNFC
+      - MRKT
+      - PR
+      - PRCH
+      - PRDM
+      - PRJM
+      - PROD
+      - QA
+      - RSCH
+      - SALE
+      - SCI
+      - STRA
+      - SUPL
+      - TRNG
+      - WRT
+      - OTHR
+    JobRequisition:
+      type: object
+      description: Represents a job requisition entity synced from a partner ATS.
+      properties:
+        accessRestricted:
+          type: boolean
+          description: Whether access to this job requisition is restricted (ACL-protected). Required.
+        title:
+          type: string
+          description: Title of the job requisition.
+          minLength: 1
+        description:
+          type: string
+          description: Description of the job requisition.
+        externalCreatedAt:
+          oneOf:
+          - type: integer
+            format: int64
+          - type: string
+            format: uint64
+          description: Time at which the job requisition was created in the partner system, in UTC epoch milliseconds. Should not be a future time. Send a JSON number or decimal string.
+          example: '1767225600000'
+        externalLastModifiedAt:
+          oneOf:
+          - type: integer
+            format: int64
+          - type: string
+            format: uint64
+          description: Time at which the job requisition was last modified in the partner system, in UTC epoch milliseconds. Should not be a future time. Send a JSON number or decimal string.
+          example: '1767312000000'
+        targetedStartAt:
+          oneOf:
+          - type: integer
+            format: int64
+          - type: string
+            format: uint64
+          description: Target start date for candidates hired using this requisition, in UTC epoch milliseconds. Send a JSON number or decimal string.
+          example: '1798761600000'
+        locations:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/Location'
+          description: Locations corresponding to the job requisition. At least one location must be provided.
+        basicSkills:
+          type: array
+          items:
+            type: string
+          description: The desired skills and experiences for the job position.
+        preferredSkills:
+          type: array
+          items:
+            type: string
+          description: The preferred skills and experiences on top of the basic skills.
+        categories:
+          type: array
+          items:
+            allOf:
+            - $ref: '#/components/schemas/JobFunction'
+            - type: string
+              enum:
+              - ACCT
+              - ADM
+              - ADVR
+              - ANLS
+              - ART
+              - BD
+              - CNSL
+              - CUST
+              - DIST
+              - DSGN
+              - EDU
+              - ENG
+              - FIN
+              - GENB
+              - HCPR
+              - HR
+              - IT
+              - LGL
+              - MGMT
+              - MNFC
+              - MRKT
+              - PR
+              - PRCH
+              - PRDM
+              - PRJM
+              - PROD
+              - QA
+              - RSCH
+              - SALE
+              - SCI
+              - STRA
+              - SUPL
+              - TRNG
+              - WRT
+              - OTHR
+          description: Job-specific categories/duties for the position.
+        workplaceTypes:
+          type: array
+          items:
+            allOf:
+            - $ref: '#/components/schemas/WorkplaceType'
+            - type: string
+              enum:
+              - ONSITE
+              - REMOTE
+              - HYBRID
+          description: The workplace nature of the job. Accepts a single-element array.
+        industries:
+          type: array
+          items:
+            type: string
+          description: 'Industries in URN format: "urn:li:industry:{industry_id}". Default value is [] if no value is provided.'
+          example:
+          - urn:li:industry:4
+        compensation:
+          allOf:
+          - $ref: '#/components/schemas/PosterProvidedCompensation'
+          description: Compensation details for the job requisition.
+        employmentStatus:
+          allOf:
+          - $ref: '#/components/schemas/EmploymentStatus'
+          - type: string
+            enum:
+            - FULL_TIME
+            - PART_TIME
+            - CONTRACT
+            - TEMPORARY
+            - INTERNSHIP
+            - VOLUNTEER
+            - OTHER
+            - TEST
+          description: Employment status of the job position. Do not rely on TEST being accepted.
+        experienceLevel:
+          allOf:
+          - $ref: '#/components/schemas/ExperienceLevel'
+          - type: string
+            enum:
+            - NOT_APPLICABLE
+            - ENTRY_LEVEL
+            - ASSOCIATE
+            - MID_SENIOR_LEVEL
+            - DIRECTOR
+            - EXECUTIVE
+            - INTERNSHIP
+          description: Experience level of the job position.
+        hiredCount:
+          type: integer
+          format: int32
+          description: Number of openings already closed using this requisition.
+        requisitionStatus:
+          allOf:
+          - $ref: '#/components/schemas/RequisitionStatus'
+          - type: string
+            enum:
+            - OPEN
+            - CLOSED
+          description: 'Status of the job requisition: OPEN or CLOSED.'
+        requisitionType:
+          allOf:
+          - $ref: '#/components/schemas/RequisitionType'
+          - type: string
+            enum:
+            - STANDARD
+            - EVERGREEN
+          description: 'Type of requisition: STANDARD or EVERGREEN. An EVERGREEN requisition should not contain parentRequisitionId. Default is STANDARD.'
+          default: STANDARD
+        owners:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/Owner'
+          description: Details of the job requisition owners. At least one owner must be provided.
+        numberOfOpenings:
+          type: integer
+          format: int32
+          description: Number of openings that need to be closed with this requisition.
+        parentRequisitionId:
+          type: string
+          description: Parent requisition ID, used when multiple STANDARD requisitions link to one EVERGREEN requisition.
+        vanityIdentifier:
+          type: string
+          description: Customer-facing human-readable identifier (e.g., "REQ-2024-001").
+      required:
+      - accessRestricted
+      - title
+      - externalCreatedAt
+      - externalLastModifiedAt
+      - requisitionStatus
+      - numberOfOpenings
+      - locations
+      - owners
+    JobRequisitionKey:
+      type: object
+      description: |-
+        Compound key for identifying a job requisition.
+        Combination of external ATS id + organization URN uniquely identifies a requisition.
+      properties:
+        externalJobRequisitionId:
+          type: string
+          description: The unique identifier of the job requisition in the partner ATS (max 100 characters).
+        integrationContext:
+          type: string
+          description: The organization URN in the format "urn:li:organization:{id}".
+          example: urn:li:organization:123
+      required:
+      - externalJobRequisitionId
+      - integrationContext
+    Location:
+      type: object
+      anyOf:
+      - required:
+        - locationName
+      - required:
+        - locationGeoUrn
+      description: Location associated with a job requisition.
+      properties:
+        locationName:
+          type: string
+          description: |-
+            The location name, e.g. "Sunnyvale, California, United States".
+            Required if locationGeoUrn is not provided.
+        locationGeoUrn:
+          type: string
+          description: |-
+            Standardized location in format "urn:li:geo:{id}".
+            Required if locationName is not provided.
+          example: urn:li:geo:103644278
+        locationType:
+          allOf:
+          - $ref: '#/components/schemas/LocationType'
+          - type: string
+            enum:
+            - PRIMARY
+            - ALTERNATE
+          description: The type of location.
+      required:
+      - locationType
+    LocationType:
+      type: string
+      description: |-
+        Type of location associated with a job requisition.
+
+        Values:
+        - `UNKNOWN`: Unknown or unspecified location type.
+        - `PRIMARY`: Primary location.
+        - `ALTERNATE`: Alternate location.
+      enum:
+      - UNKNOWN
+      - PRIMARY
+      - ALTERNATE
+    MoneyAmount:
+      type: object
+      description: A monetary amount with currency.
+      properties:
+        amount:
+          type: string
+          description: The amount as a real number string.
+        currencyCode:
+          type: string
+          description: ISO currency code (e.g., "USD").
+      required:
+      - amount
+      - currencyCode
+    MoneyAmountRange:
+      type: object
+      description: A range of money amounts with a minimum and maximum amount.
+      properties:
+        start:
+          allOf:
+          - $ref: '#/components/schemas/MoneyAmount'
+          description: The minimum amount, included in the range.
+        end:
+          allOf:
+          - $ref: '#/components/schemas/MoneyAmount'
+          description: The maximum amount, included in the range.
+      required:
+      - start
+      - end
+    MoneyAmountValue:
+      type: object
+      description: |-
+        Represents a compensation value that can be either a range or an exact amount.
+
+        Provide either `range` or `exactAmount`, not both.
+      properties:
+        range:
+          allOf:
+          - $ref: '#/components/schemas/MoneyAmountRange'
+          description: A range of money amounts.
+          example:
+            start:
+              amount: '100000'
+              currencyCode: USD
+            end:
+              amount: '150000'
+              currencyCode: USD
+        exactAmount:
+          allOf:
+          - $ref: '#/components/schemas/MoneyAmount'
+          description: An exact money amount.
+      oneOf:
+      - required:
+        - range
+      - required:
+        - exactAmount
+    Owner:
+      type: object
+      description: Owner of a job requisition.
+      properties:
+        firstName:
+          type: string
+          description: First name of the owner.
+        lastName:
+          type: string
+          description: Last name of the owner.
+        emailAddress:
+          type: string
+          description: Email address of the owner.
+          example: recruiter@example.com
+        ownerType:
+          allOf:
+          - $ref: '#/components/schemas/OwnerType'
+          - type: string
+            enum:
+            - PRIMARY
+            - ALTERNATE
+          description: Type of the owner.
+      required:
+      - emailAddress
+      - ownerType
+    OwnerType:
+      type: string
+      description: |-
+        Type of owner for a job requisition.
+
+        Values:
+        - `UNKNOWN`: Unknown or unspecified owner type.
+        - `PRIMARY`: Primary owner.
+        - `ALTERNATE`: Alternate owner.
+      enum:
+      - UNKNOWN
+      - PRIMARY
+      - ALTERNATE
+    PosterProvidedCompensation:
+      type: object
+      description: Compensation information for a job requisition.
+      properties:
+        compensations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Compensation'
+          description: List of compensation details.
+        visible:
+          type: boolean
+          description: Whether compensation information is visible. Default value is TRUE.
+          default: true
+      required:
+      - compensations
+    RequisitionStatus:
+      type: string
+      description: |-
+        Status of a job requisition.
+
+        Values:
+        - `UNKNOWN`: Unknown or unspecified requisition status.
+        - `OPEN`: Requisition is open and accepting candidates.
+        - `CLOSED`: Requisition is closed.
+      enum:
+      - UNKNOWN
+      - OPEN
+      - CLOSED
+    RequisitionType:
+      type: string
+      description: |-
+        Type of a job requisition.
+
+        Values:
+        - `UNKNOWN`: Unknown or unspecified requisition type.
+        - `STANDARD`: Standard requisition for a specific position.
+        - `EVERGREEN`: Evergreen requisition for ongoing hiring needs.
+      enum:
+      - UNKNOWN
+      - STANDARD
+      - EVERGREEN
+    Status:
+      type: object
+      description: 'An individual entry failure, not a whole-request HTTP error. `code` uses gRPC status codes, not HTTP status codes: 3 is INVALID_ARGUMENT and 5 is NOT_FOUND. These examples do not mean that every operation returns both codes. `message` is developer-facing English text; do not match its exact wording. The entry error contains only `code` and `message`. Follow the error and retry guidance for the operation, not the message text.'
+      properties:
+        code:
+          type: integer
+          format: int32
+          description: A gRPC status code (for example 3 = INVALID_ARGUMENT, 5 = NOT_FOUND), not an HTTP status.
+        message:
+          type: string
+          description: Developer-facing error message, in English.
+    WorkplaceType:
+      type: string
+      description: |-
+        Workplace type for a job position.
+
+        Values:
+        - `UNKNOWN`: Unknown or unspecified workplace type.
+        - `ONSITE`: On-site work.
+        - `REMOTE`: Remote work.
+        - `HYBRID`: Hybrid work (mix of on-site and remote).
+      enum:
+      - UNKNOWN
+      - ONSITE
+      - REMOTE
+      - HYBRID

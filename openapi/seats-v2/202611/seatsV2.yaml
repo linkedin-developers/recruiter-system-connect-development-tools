@@ -1,0 +1,454 @@
+openapi: 3.0.3
+info:
+  title: LinkedIn Talent Solutions APIs
+  version: '202611'
+servers:
+- url: https://api.linkedin.com
+security:
+- oauth2: []
+tags:
+- name: seatsV2
+  description: As a LinkedIn partner, use this read-only finder to retrieve seats on your Recruiter contracts and match seat holders to person URNs.
+paths:
+  /rest/seatsV2:findByAttributes:
+    get:
+      operationId: findByAttributes
+      summary: Retrieve seats on one or more contracts, optionally filtered by state.
+      tags:
+      - seatsV2
+      description: |-
+        Retrieve seats on one or more contracts, optionally filtered by state. Use repeated URL-encoded contracts and states parameters and dotted paging.start and paging.count controls. This GET request has no body.
+
+        Access requires either Recruiter System Connect (RSC) or CRM Connect; either grant alone is sufficient. These program grants are not OAuth scope strings.
+
+        The finder shares the seatsV2 quota of 100,000 requests per day (UTC). Paging starts at zero by default. If you omit paging.count or set it to zero or a negative value, the API returns all matching seats. The finder ignores paging.cacheKey in requests and always returns an empty paging.cacheKey in responses.
+
+        Response Content-Type can differ from application/json.
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      - name: paging.start
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The zero-based result offset. This parameter is optional and defaults to zero.
+          example: 0
+        description: The zero-based result offset. This parameter is optional and defaults to zero.
+      - name: paging.count
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int64
+          description: The maximum number of seats to return. This parameter is optional. If you omit it or set it to zero or a negative value, the API returns all matching seats.
+          example: 2
+        description: The maximum number of seats to return. This parameter is optional. If you omit it or set it to zero or a negative value, the API returns all matching seats.
+      - name: paging.cacheKey
+        in: query
+        required: false
+        schema:
+          type: string
+          description: This optional parameter is ignored by the finder. Omit it.
+          example: ''
+        description: This optional parameter is ignored by the finder. Omit it.
+      - name: contracts
+        in: query
+        required: true
+        schema:
+          type: array
+          minItems: 1
+          items:
+            type: string
+          description: At least one contract URN in the form urn:li:contract:{id}. Every contract is parsed before the search is submitted.
+          example:
+          - urn:li:contract:12345
+        style: form
+        explode: true
+        description: At least one contract URN in the form urn:li:contract:{id}. Every contract is parsed before the search is submitted.
+      - name: states
+        in: query
+        required: false
+        schema:
+          type: array
+          items:
+            allOf:
+            - $ref: '#/components/schemas/SeatState'
+            - type: string
+              enum:
+              - ACTIVE
+              - INACTIVE
+              - INVITED
+              - PARKED
+          description: Optional state filter. Omit it to apply no state filter. Accepted values are ACTIVE, INACTIVE, INVITED and PARKED; UNKNOWN is not accepted.
+          default: []
+          example:
+          - ACTIVE
+        style: form
+        explode: true
+        description: Optional state filter. Omit it to apply no state filter. Accepted values are ACTIVE, INACTIVE, INVITED and PARKED; UNKNOWN is not accepted.
+      responses:
+        '200':
+          description: The result contains values and paging. No matches or a contract the integration cannot access returns an empty values array.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindByAttributesResponse'
+        '400':
+          description: The contracts parameter is missing or empty, a contract URN is malformed, or LinkedIn-Version is invalid. Correct the request before retrying. Error bodies vary by validation layer.
+        '401':
+          description: The OAuth access token is missing or invalid. Correct the token before retrying.
+        default:
+          description: The whole request failed.
+components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://www.linkedin.com/oauth/v2/accessToken
+          scopes: {}
+  parameters:
+    LinkedInVersion:
+      name: LinkedIn-Version
+      in: header
+      required: true
+      description: Use API version 202611 for this request. The pattern validates the header format.
+      schema:
+        type: string
+        pattern: ^\d{6}(\.\d{2})?$
+        example: '202611'
+  schemas:
+    AuditStamp:
+      type: object
+      description: Creation audit information. Individual properties appear only when provided.
+      properties:
+        time:
+          type: string
+          format: uint64
+          description: Creation time in milliseconds since the Unix epoch (UTC), encoded as a string when provided.
+          example: '1759276800000'
+        actor:
+          type: string
+          description: Actor URN when provided in the creation audit data.
+          example: urn:li:enterpriseProfile:(urn:li:enterpriseAccount:12345,67890)
+        impersonator:
+          type: string
+          description: An impersonator URN when provided in the creation audit data.
+          example: urn:li:enterpriseProfile:(urn:li:enterpriseAccount:12345,67890)
+    FindByAttributesRequest:
+      type: object
+      description: Contract and state filters with optional offset paging. Provide filters in the URL; this GET request has no body.
+      properties:
+        paging:
+          allOf:
+          - $ref: '#/components/schemas/RequestPagingContext'
+          description: Offset-based paging controls. Optional; mirrors the REST.li PagingContext (start/count).
+        contracts:
+          type: array
+          minItems: 1
+          items:
+            type: string
+          description: Contracts to find seats on — ContractUrn strings (urn:li:contract:{id}). Required and non-empty.
+        states:
+          type: array
+          items:
+            allOf:
+            - $ref: '#/components/schemas/SeatState'
+            - type: string
+              enum:
+              - ACTIVE
+              - INACTIVE
+              - INVITED
+              - PARKED
+          description: |-
+            Optional filter — restrict results to seats in these states. Default empty (no state filter),
+            matching the REST.li `states` param default [].
+      required:
+      - contracts
+    FindByAttributesRequest_Request_seatsV2_findByAttributes:
+      type: object
+      description: Contract and state filters with optional offset paging. Provide filters in the URL; this GET request has no body.
+      properties:
+        paging:
+          allOf:
+          - $ref: '#/components/schemas/RequestPagingContext_Request_seatsV2_findByAttributes'
+          description: The optional offset and count. The offset defaults to zero. If you omit count or set it to zero or a negative value, the API returns all matching seats.
+        contracts:
+          type: array
+          minItems: 1
+          items:
+            type: string
+          description: At least one contract URN in the form urn:li:contract:{id}. Every contract is parsed before the search is submitted.
+          example:
+          - urn:li:contract:12345
+        states:
+          type: array
+          items:
+            allOf:
+            - $ref: '#/components/schemas/SeatState'
+            - type: string
+              enum:
+              - ACTIVE
+              - INACTIVE
+              - INVITED
+              - PARKED
+          description: Optional state filter. Omit it to apply no state filter. Accepted values are ACTIVE, INACTIVE, INVITED and PARKED; UNKNOWN is not accepted.
+          default: []
+          example:
+          - ACTIVE
+      required:
+      - contracts
+    FindByAttributesResponse:
+      type: object
+      required:
+      - paging
+      - values
+      description: Matching seats and paging information. This response does not contain a separate metadata collection or next-page links.
+      properties:
+        paging:
+          allOf:
+          - $ref: '#/components/schemas/ResponsePagingContext'
+          description: The returned offset, number of seats in the page, and total only when provided. The response has no next-page links or separate metadata collection.
+          example:
+            start: 0
+            count: 1
+            total: 1
+            cacheKey: ''
+        values:
+          type: array
+          items:
+            $ref: '#/components/schemas/Seat'
+          description: The matching seats. No matches returns an explicit empty JSON array.
+    RequestPagingContext:
+      type: object
+      description: The optional offset and count. The offset defaults to zero. If you omit count or set it to zero or a negative value, the API returns all matching seats. The cache key is ignored.
+      properties:
+        start:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The zero-based result offset, which defaults to zero.
+        count:
+          type: integer
+          format: int64
+          description: The maximum number of seats to return. If you omit it or set it to zero or a negative value, the API returns all matching seats.
+        cacheKey:
+          type: string
+          description: This optional parameter is ignored by the finder. Omit it.
+    RequestPagingContext_Request_seatsV2_findByAttributes:
+      type: object
+      description: The optional offset and count. The offset defaults to zero. If you omit count or set it to zero or a negative value, the API returns all matching seats. The cache key is ignored.
+      properties:
+        start:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The zero-based result offset. This parameter is optional and defaults to zero.
+          example: 0
+        count:
+          type: integer
+          format: int64
+          description: The maximum number of seats to return. This parameter is optional. If you omit it or set it to zero or a negative value, the API returns all matching seats.
+          example: 2
+        cacheKey:
+          type: string
+          description: This optional parameter is ignored by the finder. Omit it.
+          example: ''
+    ResponsePagingContext:
+      type: object
+      required:
+      - start
+      - count
+      - cacheKey
+      description: The offset, number of returned seats, total when available, and a cache key that is always an empty string.
+      properties:
+        start:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The requested offset, or zero when paging is omitted.
+          example: 0
+        count:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The number of seats in the returned page.
+          example: 1
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The total matching seats when provided. Do not assume that zero means the total was provided.
+          example: 1
+        cacheKey:
+          type: string
+          description: Always an empty string. This finder does not use cache keys; ignore the value.
+          example: ''
+    Seat:
+      type: object
+      description: A read-only seat on a Recruiter contract. The seat identifier and optional person URN identify different entities.
+      properties:
+        firstName:
+          type: string
+          description: First name of the seat holder. Optional.
+          example: Example
+        lastName:
+          type: string
+          description: Last name of the seat holder. Optional.
+          example: User
+        contract:
+          type: string
+          description: The contract URN of the returned seat.
+          example: urn:li:contract:12345
+        member:
+          type: string
+          description: Partner-scoped opaque person URN, present only when the seat is member-bound. Do not substitute a numeric member identifier.
+          example: urn:li:person:exampleToken
+        state:
+          allOf:
+          - $ref: '#/components/schemas/SeatState'
+          description: Activation state. An unrecognized source state is returned as UNKNOWN; UNKNOWN is not an accepted request filter.
+          example: ACTIVE
+        seatRoles:
+          type: array
+          items:
+            allOf:
+            - $ref: '#/components/schemas/SeatRole'
+            - type: string
+              enum:
+              - ADMIN_SEAT
+              - SOURCER_SEAT
+              - SMB_SEAT
+              - JOB_MANAGER_SEAT
+              - HIRING_MANAGER_SEAT
+              - REPORT_ADMIN
+              - CS_ADMIN
+              - SOURCER_ADD_PROSPECT
+              - SOURCER_EDIT_PROSPECT
+              - TALENT_PIPELINE_SEAT
+              - PURCHASE_ADDONS
+              - AGENCY2_SEAT
+              - MINI_SEAT
+              - EXTENDED_HIRING_MANAGER
+              - REFERRAL_SCALE_SEAT
+              - REFERRAL_STRATEGIC_SEAT
+              - REFERRAL_FULL_SEAT
+              - UNLIMITED_LI_SEARCH_SEAT
+              - CONNECTIFIER_CORP_SEAT
+              - CONNECTIFIER_STAFF_SEAT
+              - AUTOMATED_SOURCING_SEAT
+              - SOURCER_RECRUITER_USER_TYPE
+              - SOURCER_HIRING_MANAGER_USER_TYPE
+              - HP_SOURCER_SEAT
+              - HP_MANAGER_SEAT
+              - HP_EMPLOYEE_SEAT
+              - HP_RECRUITER_SEARCHER_SEAT
+              - HP_SMB_SEARCHER_SEAT
+              - HP_CANDIDATE_PIPELINE_SEARCHER_SEAT
+              - HP_RPS_SEARCHER_SEAT
+              - HP_RECRUITER_LITE_SEARCHER_SEAT
+              - HP_ADMIN_SEAT
+              - HP_REQUISITION_APPROVER_SEAT
+              - HP_REQUISITION_EXPORTER_SEAT
+              - HP_REQUISITION_IMPORTER_SEAT
+              - CCP_ADMIN_SEAT
+              - HP_PUBLIC_NOTE_VIEWER
+              - HP_PURCHASER_ADMIN_SEAT
+              - HP_LTI_CORE_USER
+              - HP_LTI_SEARCHER
+              - HP_TALENT_AGENT_OWNER
+              - HP_ONLINE_JOB_SEAT
+              - HP_RPS_3_SEARCHER_SEAT
+              - HP_RECRUITER_PLUS_SEARCHER_SEAT
+          description: The recognized contract-level roles. Unrecognized roles are omitted. An empty list is returned as an explicit JSON array.
+          example:
+          - ADMIN_SEAT
+        seatId:
+          type: string
+          format: uint64
+          description: Unique seat identifier encoded as a string representing an integer. It is distinct from the optional member person URN.
+          example: '123456789'
+        email:
+          type: string
+          description: Primary email for the seat. Optional.
+          example: example@example.com
+        createdAt:
+          allOf:
+          - $ref: '#/components/schemas/AuditStamp'
+          description: Creation audit data. Individual audit properties are copied only when provided.
+      required:
+      - contract
+      - state
+      - seatRoles
+      - seatId
+      - createdAt
+    SeatRole:
+      type: string
+      enum:
+      - UNKNOWN
+      - ADMIN_SEAT
+      - SOURCER_SEAT
+      - SMB_SEAT
+      - JOB_MANAGER_SEAT
+      - HIRING_MANAGER_SEAT
+      - REPORT_ADMIN
+      - CS_ADMIN
+      - SOURCER_ADD_PROSPECT
+      - SOURCER_EDIT_PROSPECT
+      - TALENT_PIPELINE_SEAT
+      - PURCHASE_ADDONS
+      - AGENCY2_SEAT
+      - MINI_SEAT
+      - EXTENDED_HIRING_MANAGER
+      - REFERRAL_SCALE_SEAT
+      - REFERRAL_STRATEGIC_SEAT
+      - REFERRAL_FULL_SEAT
+      - UNLIMITED_LI_SEARCH_SEAT
+      - CONNECTIFIER_CORP_SEAT
+      - CONNECTIFIER_STAFF_SEAT
+      - AUTOMATED_SOURCING_SEAT
+      - SOURCER_RECRUITER_USER_TYPE
+      - SOURCER_HIRING_MANAGER_USER_TYPE
+      - HP_SOURCER_SEAT
+      - HP_MANAGER_SEAT
+      - HP_EMPLOYEE_SEAT
+      - HP_RECRUITER_SEARCHER_SEAT
+      - HP_SMB_SEARCHER_SEAT
+      - HP_CANDIDATE_PIPELINE_SEARCHER_SEAT
+      - HP_RPS_SEARCHER_SEAT
+      - HP_RECRUITER_LITE_SEARCHER_SEAT
+      - HP_ADMIN_SEAT
+      - HP_REQUISITION_APPROVER_SEAT
+      - HP_REQUISITION_EXPORTER_SEAT
+      - HP_REQUISITION_IMPORTER_SEAT
+      - CCP_ADMIN_SEAT
+      - HP_PUBLIC_NOTE_VIEWER
+      - HP_PURCHASER_ADMIN_SEAT
+      - HP_LTI_CORE_USER
+      - HP_LTI_SEARCHER
+      - HP_TALENT_AGENT_OWNER
+      - HP_ONLINE_JOB_SEAT
+      - HP_RPS_3_SEARCHER_SEAT
+      - HP_RECRUITER_PLUS_SEARCHER_SEAT
+    SeatState:
+      type: string
+      enum:
+      - UNKNOWN
+      - ACTIVE
+      - INACTIVE
+      - INVITED
+      - PARKED
+    Status:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int32
+        message:
+          type: string
+        details:
+          type: array
+          items:
+            type: object

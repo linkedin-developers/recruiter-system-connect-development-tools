@@ -1,0 +1,161 @@
+openapi: 3.0.3
+info:
+  title: Create resume upload URLs
+  version: '202611'
+  description: Request a signed URL for a candidate resume upload.
+servers:
+- url: https://api.linkedin.com
+security:
+- bearerAuth: []
+paths:
+  /rest/hireMediaUrl:create:
+    post:
+      operationId: createHireMediaUrl
+      summary: Create a resume upload URL
+      description: Returns a signed URL for one resume upload. The calling application is derived from the access
+        token.
+      parameters:
+      - name: LinkedIn-Version
+        in: header
+        required: true
+        description: The requested API version.
+        schema:
+          type: string
+          enum:
+          - '202611'
+      requestBody:
+        required: true
+        description: JSON request object. Send the fields at the root of the body.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HireMediaUrl'
+            example:
+              usageParameters:
+                recruiterSystemConnectResumeParameters: {}
+              contentType: application/pdf
+              fileName: resume.pdf
+              hiringContext: urn:li:contract:123456
+      responses:
+        '200':
+          description: The signed URL was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HireMediaUrlResult'
+              example:
+                signedUrl: '{signed_upload_url}'
+                location: '{location}'
+        '400':
+          description: Whole-request validation failure. No signed URL is created. Missing contentType or hiringContext,
+            a malformed contract URN, a missing usage parameter, and an UNKNOWN or unlisted time unit are rejected.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                status: 400
+                message: contentType is required
+        '401':
+          description: The request has no valid access token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The developer application isn't configured for Recruiter System Connect or CRM Connect.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Service error, such as 500, 503, or 504. Send the request again later.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    HireMediaUrl:
+      type: object
+      required:
+      - usageParameters
+      - contentType
+      - hiringContext
+      properties:
+        usageParameters:
+          $ref: '#/components/schemas/UsageParameters'
+        contentType:
+          type: string
+          description: The media type of the resume file. A missing or blank value is rejected.
+        fileName:
+          type: string
+          description: The name of the resume file.
+        blobTtl:
+          $ref: '#/components/schemas/TimeSpan'
+        hiringContext:
+          type: string
+          description: The customer's LinkedIn Recruiter contract, in the format urn:li:contract:{id} with a numeric
+            ID.
+    UsageParameters:
+      type: object
+      description: The upload use case. Provide exactly one field.
+      minProperties: 1
+      maxProperties: 1
+      additionalProperties: false
+      properties:
+        recruiterSystemConnectResumeParameters:
+          type: object
+          description: An empty object for a Recruiter System Connect resume upload.
+        tcrmResumeParameters:
+          type: object
+          description: An empty object for a CRM Connect resume upload.
+    TimeSpan:
+      type: object
+      description: The time after which LinkedIn deletes the uploaded file. If omitted, the file doesn't expire. We recommend
+        that you omit this field.
+      required:
+      - duration
+      - unit
+      properties:
+        duration:
+          type: integer
+          format: int64
+          description: The length of time, measured in unit.
+        unit:
+          type: string
+          description: The unit for duration.
+          enum:
+          - MILLISECOND
+          - SECOND
+          - MINUTE
+          - HOUR
+          - DAY
+          - WEEK
+          - MONTH
+          - YEAR
+    HireMediaUrlResult:
+      type: object
+      required:
+      - signedUrl
+      properties:
+        signedUrl:
+          type: string
+          description: The signed URL for the resume upload. Always set. The URL accepts an upload for 24 hours.
+        location:
+          type: string
+          description: A resource path that identifies this signed URL request, when available. The upload and sync
+            steps don't use this value.
+    Error:
+      type: object
+      properties:
+        status:
+          type: integer
+          description: The HTTP status code.
+        message:
+          type: string
+          description: A description of the failure. Don't depend on the exact wording.

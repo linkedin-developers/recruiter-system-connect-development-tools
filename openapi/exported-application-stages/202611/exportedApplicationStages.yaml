@@ -1,0 +1,203 @@
+openapi: 3.0.3
+info:
+  title: LinkedIn Talent Solutions APIs
+  version: '202611'
+servers:
+- url: https://api.linkedin.com
+security:
+- oauth2: []
+tags:
+- name: exportedApplicationStages
+  description: As a LinkedIn partner integrating with Recruiter System Connect, retrieve application stage changes with this read-only endpoint after you receive an EXPORT_APPLICATION_STAGE push notification. Provide the notification's id as the path key without changing it. This endpoint has no REST.li predecessor; no migration from another endpoint is required.
+paths:
+  /rest/exportedApplicationStages/{key}:
+    get:
+      operationId: getExportedApplicationStage
+      summary: Retrieve an exported application stage change using the id from an EXPORT_APPLICATION_STAGE push notification.
+      tags:
+      - exportedApplicationStages
+      description: |-
+        Obtain an OAuth 2.0 access token through the client credentials flow and set up push notifications for your customers. An EXPORT_APPLICATION_STAGE notification contains id, type, and expiresAt. Use the id before expiresAt, which is 24 hours after the notification is sent.
+
+        Provide the notification's id unchanged as the key path parameter. The id is URL-safe Base64. Use an access token for the application that received the notification. Do not send a request body or query parameters.
+
+        Authorization and LinkedIn-Version: 202611 are the only required request headers.
+
+        ## Error response
+
+        Act on the HTTP status code. The JSON body helps you log and troubleshoot. Do not parse message, because its wording can change.
+
+        Errors from the API gateway (authentication, access, and version) include x-restli-gateway-error: true. For example:
+
+        ```json
+        {"status":401,"serviceErrorCode":65600,"code":"INVALID_ACCESS_TOKEN","message":"Invalid access token"}
+        ```
+
+        Gateway status is the integer HTTP status code. serviceErrorCode and code are not included in every error.
+
+        API errors use application/json with a numeric HTTP status. For example:
+
+        ```json
+        {"status":404,"message":"No ExportedApplicationStage record found for the given key"}
+        ```
+
+        API errors do not include code, serviceErrorCode, grpc-status, grpc-message, or x-restli-gateway-error. Success also uses application/json.
+
+        In rare cases, such as during a deployment, an error can have a different body. Act on the HTTP status code even if the body differs from these examples.
+
+        ## Errors
+
+        |HTTP status|Cause|What to do|
+        |---|---|---|
+        |400|The key is blank or is not a valid notification id.|Provide the id exactly as received. Do not retry unchanged.|
+        |400 or 426|The LinkedIn-Version header is missing or the version is unsupported.|Send LinkedIn-Version: 202611.|
+        |401|The access token is missing, invalid, or expired.|Get a new access token, then retry.|
+        |403|The application does not have access to this API.|Do not retry. Check application access.|
+        |403|The id was issued to a different application.|Use the token of the application that received the notification. Do not retry unchanged.|
+        |404|The stage change does not exist for this id.|Do not retry. Wait for the next notification.|
+        |404|The URL or method does not match the operation. The gateway returns a JSON error with a generic message.|Use the documented URL and method. Do not distinguish this from a missing record by parsing message or content type.|
+        |429|A gateway request limit was exceeded.|Retry with exponential backoff before the id expires.|
+        |500|The request encountered an internal error.|Retry with exponential backoff.|
+        |503|The API is temporarily unavailable.|Retry with exponential backoff.|
+        |504|The request timed out.|Retry with exponential backoff.|
+
+        This operation is read-only. You can call it again with the same id until it expires, so retrying is safe.
+      parameters:
+      - name: LinkedIn-Version
+        in: header
+        required: true
+        description: The API version for this request.
+        schema:
+          type: string
+          enum:
+          - '202611'
+          example: '202611'
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          pattern: '\S'
+          example: AQGx3uMBY5rWXw2oFhHk9n0vKJ8sLzQ
+        description: The id from the EXPORT_APPLICATION_STAGE push notification. Provide it unchanged. It cannot be blank. Use it before expiresAt, which is 24 hours after the notification is sent, and with an access token for the application that received the notification. The id is URL-safe Base64 and can be used in the path unchanged.
+      responses:
+        '200':
+          description: The application stage change in value. The value envelope and externalApplicationId, integrationContext, and newStageId are always returned. oldStageId is omitted only when the application enters its first stage. No field is returned empty.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetExportedApplicationStageResponse'
+              examples:
+                stageChange:
+                  value:
+                    value:
+                      externalApplicationId: efe0ca59-f52d-42b7-9036-b834fb3675dd
+                      integrationContext: urn:li:organization:1234
+                      newStageId: '5002'
+                      oldStageId: '5001'
+                firstStage:
+                  value:
+                    value:
+                      externalApplicationId: efe0ca59-f52d-42b7-9036-b834fb3675dd
+                      integrationContext: urn:li:organization:1234
+                      newStageId: '5001'
+        '400':
+          description: The key is blank or invalid, or the version header is missing or unsupported. Provide the notification id unchanged and LinkedIn-Version 202611; do not retry an invalid key unchanged.
+        '401':
+          description: The access token is missing, invalid, or expired. Get a new token, then retry. Gateway errors use the integer HTTP status field and include x-restli-gateway-error true.
+        '403':
+          description: The application lacks access, or the id was issued to another application. Check application access or use the receiving application's token; do not retry unchanged.
+        '404':
+          description: No stage change exists for the id; do not retry, and wait for the next notification. API errors use application/json with numeric HTTP status 404 and message. An unmatched URL or method also returns JSON 404; use the documented URL and method and do not parse message text to distinguish cases.
+        '429':
+          description: A gateway request limit was exceeded. Retry with exponential backoff before the notification id expires.
+        '426':
+          description: The version header is missing or unsupported. Send LinkedIn-Version 202611.
+        '500':
+          description: An internal error occurred. Retry with exponential backoff before the notification id expires.
+        '503':
+          description: The API is temporarily unavailable. Retry with exponential backoff before the notification id expires.
+        '504':
+          description: The request timed out. Retry with exponential backoff before the notification id expires.
+components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://www.linkedin.com/oauth/v2/accessToken
+          scopes: {}
+  parameters:
+    LinkedInVersion:
+      name: LinkedIn-Version
+      in: header
+      required: true
+      description: |-
+        API version header. Example: 202611. The pattern checks syntax only.
+      schema:
+        type: string
+        pattern: ^\d{6}(\.\d{2})?$
+        example: '202611'
+  schemas:
+    ExportedApplicationStage:
+      type: object
+      description: An application stage change exported to your applicant tracking system (ATS). Retrieve it with the id from an EXPORT_APPLICATION_STAGE push notification. No field is returned empty.
+      properties:
+        externalApplicationId:
+          type: string
+          minLength: 1
+          description: The ID of the application in your ATS whose stage changed.
+          example: efe0ca59-f52d-42b7-9036-b834fb3675dd
+        integrationContext:
+          type: string
+          minLength: 1
+          description: The organization URN of the customer that owns the application, in the format urn:li:organization:{id}.
+          example: urn:li:organization:1234
+        newStageId:
+          type: string
+          minLength: 1
+          description: The ID of the stage in your pipeline that the application moved to. It is one of the stages on the application's job requisition.
+          example: '5002'
+        oldStageId:
+          type: string
+          minLength: 1
+          description: The ID of the stage the application moved from. Omitted only when the application enters its first stage.
+          example: '5001'
+      required:
+      - externalApplicationId
+      - integrationContext
+      - newStageId
+    GetExportedApplicationStageRequest:
+      type: object
+      description: A read request identified by the notification id in the URL path. This request has no body or query parameters.
+      properties:
+        key:
+          type: string
+          description: The id from the EXPORT_APPLICATION_STAGE push notification. Provide it unchanged before expiresAt, which is 24 hours after the notification is sent. Use an access token for the application that received the notification. Blank values are rejected.
+          minLength: 1
+          pattern: '\S'
+      required:
+      - key
+    GetExportedApplicationStageResponse:
+      type: object
+      description: A successful response containing the exported application stage record in value.
+      properties:
+        value:
+          allOf:
+          - $ref: '#/components/schemas/ExportedApplicationStage'
+          description: The application stage change. A missing record fails the request with HTTP 404 rather than returning a successful response without value.
+      required:
+      - value
+    Status:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int32
+        message:
+          type: string
+        details:
+          type: array
+          items:
+            type: object

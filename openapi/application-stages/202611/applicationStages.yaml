@@ -1,0 +1,413 @@
+openapi: 3.0.3
+info:
+  title: LinkedIn Talent Solutions APIs
+  version: '202611'
+servers:
+- url: https://api.linkedin.com
+security:
+- oauth2: []
+tags:
+- name: applicationStages
+  description: As a LinkedIn partner, use this API to sync application-stage records from your applicant tracking system (ATS). Each record belongs to an application and customer organization. Update or delete up to 100 records per call. Invalid values fail only their own entry; malformed keys fail the whole request.
+paths:
+  /rest/applicationStages:batchDelete:
+    post:
+      operationId: batchDeleteApplicationStages
+      summary: Delete up to 100 application-stage records using their exact compound keys.
+      tags:
+      - applicationStages
+      description: |-
+        Delete up to 100 application-stage records by compound key. Each
+        result contains a key and either an empty success marker or an error.
+        Deleting a record that doesn't exist returns success. Match results by
+        the returned key, not by array position.
+
+        The whole request fails if a key is malformed or any customer in the
+        request isn't enabled. Requests time out after 60 seconds; deletes
+        processed before the timeout might already be complete.
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/BatchDeleteApplicationStagesRequest_Request_applicationStages_batchDeleteApplicationStages'
+              - type: object
+                properties:
+                  keys:
+                    type: array
+                    items: {}
+                    maxItems: 100
+            examples:
+              synthetic:
+                summary: Example request structure; replace placeholders before sending.
+                value:
+                  keys:
+                  - externalApplicationId: application-1
+                    integrationContext: urn:li:organization:12345
+                    externalApplicationStageId: application-stage-1
+      responses:
+        2XX:
+          description: A `responses` array with a key and either `success` or `error` for each entry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchDeleteApplicationStagesResponse'
+              examples:
+                synthetic:
+                  summary: Example success result.
+                  value:
+                    responses:
+                    - key:
+                        externalApplicationId: application-1
+                        integrationContext: urn:li:organization:12345
+                        externalApplicationStageId: application-stage-1
+                      success: {}
+        default:
+          description: The whole request failed.
+  /rest/applicationStages:batchUpdate:
+    post:
+      operationId: batchUpdateApplicationStages
+      summary: Create or update up to 100 application-stage records.
+      tags:
+      - applicationStages
+      description: |-
+        Create or update up to 100 application-stage records. Send compound
+        keys and stage data in envelopes. Each result contains a key and
+        either an empty success marker or an error. Match results by the
+        returned key, not by array position.
+
+        Invalid values fail only their own entry. The whole request fails if a
+        key is malformed, a key is repeated, or any customer in the request
+        isn't enabled. Each write replaces the stored record, so the last write
+        for a key wins. Requests time out after 60 seconds; entries processed
+        before the timeout might already be written.
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/BatchUpdateApplicationStagesRequest_Request_applicationStages_batchUpdateApplicationStages'
+              - type: object
+                properties:
+                  envelopes:
+                    type: array
+                    items: {}
+                    maxItems: 100
+            examples:
+              synthetic:
+                summary: Example request structure; replace placeholders before sending.
+                value:
+                  envelopes:
+                  - key:
+                      externalApplicationId: application-1
+                      integrationContext: urn:li:organization:12345
+                      externalApplicationStageId: application-stage-1
+                    value:
+                      stage: Interview
+                      externalCreatedAt: '1792454400000'
+                      externalLastModifiedAt: '1792454400000'
+      responses:
+        2XX:
+          description: A `responses` array with a key and either `success` or `error` for each entry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchUpdateApplicationStagesResponse'
+              examples:
+                synthetic:
+                  summary: Example success result.
+                  value:
+                    responses:
+                    - key:
+                        externalApplicationId: application-1
+                        integrationContext: urn:li:organization:12345
+                        externalApplicationStageId: application-stage-1
+                      success: {}
+        default:
+          description: The whole request failed.
+components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://www.linkedin.com/oauth/v2/accessToken
+          scopes: {}
+  parameters:
+    LinkedInVersion:
+      name: LinkedIn-Version
+      in: header
+      required: true
+      description: |-
+        API version header. Example: 202611. The pattern checks version syntax.
+      schema:
+        type: string
+        pattern: ^\d{6}(\.\d{2})?$
+        example: '202611'
+  schemas:
+    Any:
+      type: object
+      properties:
+        '@type':
+          type: string
+      additionalProperties: true
+      description: A typed payload identified by @type.
+    ApplicationStage:
+      type: object
+      description: The stage name and timestamps for an application-stage record in your ATS. Provide the application, stage-record and customer identifiers in the key, not in this value. Successful writes do not return the application-stage record.
+      properties:
+        stage:
+          type: string
+          description: Name of the stage for this application, such as Phone Screen, Interview, Rejected, or Hired. This is a free-text string, not an enum. Empty and whitespace-only values are rejected. After trimming whitespace, values equal to `Not available` are rejected regardless of case.
+          example: Interview
+        externalCreatedAt:
+          type: string
+          format: uint64
+          description: Creation time in your ATS. Send it as a JSON string of digits representing a positive number of milliseconds since the Unix epoch (UTC).
+          example: '1792454400000'
+        externalLastModifiedAt:
+          type: string
+          format: uint64
+          description: Last modification time in your ATS. Send it as a JSON string of digits representing milliseconds since the Unix epoch (UTC).
+          example: '1792454400000'
+    ApplicationStageKey:
+      type: object
+      description: 'The compound key of an application-stage record: your application ID, customer organization URN, and application-stage ID.'
+      properties:
+        externalApplicationId:
+          type: string
+          description: Identifier of the application in your ATS. Required in every submitted key.
+          example: application-1
+        integrationContext:
+          type: string
+          description: Customer organization URN, such as urn:li:organization:12345. Required in every submitted key. Use an organization URN, not a company URN.
+          example: urn:li:organization:12345
+        externalApplicationStageId:
+          type: string
+          description: Identifier of the application-stage record in your ATS, scoped to the application and customer. Required in every submitted key.
+          example: application-stage-1
+    ApplicationStageKey_Request_applicationStages_batchDeleteApplicationStages:
+      type: object
+      description: 'The compound key of an application-stage record: your application ID, customer organization URN, and application-stage ID.'
+      properties:
+        externalApplicationId:
+          type: string
+          description: Identifier of the application in your ATS. Required in every submitted key.
+          example: application-1
+        integrationContext:
+          type: string
+          description: Customer organization URN, such as urn:li:organization:12345. Required in every submitted key. Use an organization URN, not a company URN.
+          example: urn:li:organization:12345
+        externalApplicationStageId:
+          type: string
+          description: Identifier of the application-stage record in your ATS, scoped to the application and customer. Required in every submitted key.
+          example: application-stage-1
+      required:
+      - externalApplicationId
+      - integrationContext
+      - externalApplicationStageId
+    ApplicationStageKey_Request_applicationStages_batchUpdateApplicationStages:
+      type: object
+      description: 'The compound key of an application-stage record: your application ID, customer organization URN, and application-stage ID.'
+      properties:
+        externalApplicationId:
+          type: string
+          description: Identifier of the application in your ATS. Required in every submitted key.
+          example: application-1
+        integrationContext:
+          type: string
+          description: Customer organization URN, such as urn:li:organization:12345. Required in every submitted key. Use an organization URN, not a company URN.
+          example: urn:li:organization:12345
+        externalApplicationStageId:
+          type: string
+          description: Identifier of the application-stage record in your ATS, scoped to the application and customer. Required in every submitted key.
+          example: application-stage-1
+      required:
+      - externalApplicationId
+      - integrationContext
+      - externalApplicationStageId
+    ApplicationStage_Request_applicationStages_batchUpdateApplicationStages:
+      type: object
+      description: The stage name and timestamps for an application-stage record in your ATS. Provide the application, stage-record and customer identifiers in the key, not in this value. Successful writes do not return the application-stage record.
+      properties:
+        stage:
+          type: string
+          description: Name of the stage for this application, such as Phone Screen, Interview, Rejected, or Hired. This is a free-text string, not an enum. Empty and whitespace-only values are rejected. After trimming whitespace, values equal to `Not available` are rejected regardless of case.
+          example: Interview
+        externalCreatedAt:
+          type: string
+          format: uint64
+          description: Creation time in your ATS. Send it as a JSON string of digits representing a positive number of milliseconds since the Unix epoch (UTC).
+          example: '1792454400000'
+        externalLastModifiedAt:
+          type: string
+          format: uint64
+          description: Last modification time in your ATS. Send it as a JSON string of digits representing milliseconds since the Unix epoch (UTC).
+          example: '1792454400000'
+      required:
+      - stage
+      - externalCreatedAt
+      - externalLastModifiedAt
+    BatchDeleteApplicationStagesRequest:
+      type: object
+      description: The request containing compound keys of application-stage records to delete.
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApplicationStageKey'
+          description: The compound keys of application-stage records to delete, with at most 100 keys per call.
+    BatchDeleteApplicationStagesRequest_Request_applicationStages_batchDeleteApplicationStages:
+      type: object
+      description: The request containing compound keys of application-stage records to delete.
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApplicationStageKey_Request_applicationStages_batchDeleteApplicationStages'
+          description: The compound keys of application-stage records to delete, with at most 100 keys per call.
+    BatchDeleteApplicationStagesResponse:
+      type: object
+      description: The delete outcomes.
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchDeleteApplicationStagesResponse.BatchDeleteIndividualResponse'
+          description: The result for each entry, with its key and either an empty success marker or an error. Deleting a record that doesn't exist returns success.
+    BatchDeleteApplicationStagesResponse.BatchDeleteIndividualResponse:
+      type: object
+      description: |-
+        One delete outcome, with a key and either an empty success marker or an error.
+
+        Exactly one of `success`, `error` must be present (result).
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/ApplicationStageKey'
+          description: The compound key of the record this result applies to.
+        success:
+          allOf:
+          - $ref: '#/components/schemas/Empty'
+          description: The empty success marker.
+        error:
+          allOf:
+          - $ref: '#/components/schemas/Status'
+          description: Error details on failure.
+      required:
+      - key
+      allOf:
+      - not:
+          required:
+          - success
+          - error
+      - oneOf:
+        - required:
+          - success
+        - required:
+          - error
+    BatchUpdateApplicationStagesRequest:
+      type: object
+      description: The request containing application-stage entries to create or update.
+      properties:
+        envelopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchUpdateApplicationStagesRequest.Envelope'
+          description: The application-stage keys and values to create or update, with at most 100 entries per call.
+    BatchUpdateApplicationStagesRequest.Envelope:
+      type: object
+      description: One application-stage entry with its compound key and write payload.
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/ApplicationStageKey'
+          description: The compound key identifying this application stage.
+        value:
+          allOf:
+          - $ref: '#/components/schemas/ApplicationStage'
+          description: The application stage data to create or update.
+    BatchUpdateApplicationStagesRequest.Envelope_Request_applicationStages_batchUpdateApplicationStages:
+      type: object
+      description: One application-stage entry with its compound key and write payload.
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/ApplicationStageKey_Request_applicationStages_batchUpdateApplicationStages'
+          description: The compound key identifying this application stage.
+        value:
+          allOf:
+          - $ref: '#/components/schemas/ApplicationStage_Request_applicationStages_batchUpdateApplicationStages'
+          description: The application stage data to create or update.
+      required:
+      - key
+      - value
+    BatchUpdateApplicationStagesRequest_Request_applicationStages_batchUpdateApplicationStages:
+      type: object
+      description: The request containing application-stage entries to create or update.
+      properties:
+        envelopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchUpdateApplicationStagesRequest.Envelope_Request_applicationStages_batchUpdateApplicationStages'
+          description: The application-stage keys and values to create or update, with at most 100 entries per call.
+    BatchUpdateApplicationStagesResponse:
+      type: object
+      description: The update outcomes.
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchUpdateApplicationStagesResponse.BatchUpdateIndividualResponse'
+          description: The result for each entry, with its key and either an empty success marker or an error. Match results by key, not by array position.
+    BatchUpdateApplicationStagesResponse.BatchUpdateIndividualResponse:
+      type: object
+      description: |-
+        One update outcome, with a key and either an empty success marker or an error.
+
+        Exactly one of `success`, `error` must be present (result).
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/ApplicationStageKey'
+          description: The compound key of the record this result applies to.
+        success:
+          allOf:
+          - $ref: '#/components/schemas/Empty'
+          description: The empty success marker. No application-stage entity is returned.
+        error:
+          allOf:
+          - $ref: '#/components/schemas/Status'
+          description: Error details on failure.
+      required:
+      - key
+      allOf:
+      - not:
+          required:
+          - success
+          - error
+      - oneOf:
+        - required:
+          - success
+        - required:
+          - error
+    Empty:
+      type: object
+      description: An empty object.
+    Status:
+      type: object
+      description: The failure of an individual entry.
+      properties:
+        code:
+          type: integer
+          format: int32
+          description: Canonical error code, not an HTTP status. For example, 3 means the entry is invalid.
+        message:
+          type: string
+          description: Developer-facing error message, in English.

@@ -1,0 +1,301 @@
+openapi: 3.0.3
+info:
+  title: InMail stub profiles
+  version: '202611'
+  description: Retrieve member-shared InMail stub profiles by contract and optional seat or date filters.
+servers:
+- url: https://api.linkedin.com
+security:
+- bearerAuth: []
+paths:
+  /rest/mailStubs:findByContract:
+    get:
+      operationId: findMailStubsByContract
+      summary: InMail stub profiles
+      parameters:
+      - name: LinkedIn-Version
+        in: header
+        required: true
+        description: The API version in YYYYMM format, for example 202611.
+        schema:
+          type: string
+          enum:
+          - '202611'
+      - name: contract
+        in: query
+        required: true
+        description: 'Required nonblank contract URN: urn:li:contract:{id}.'
+        schema:
+          type: string
+          minLength: 1
+          pattern: \S
+      - name: owners
+        in: query
+        required: false
+        description: Seat URN in the format urn:li:seat:{id}. Repeat the parameter for each seat, up to 100. Omission
+          selects all associated owners.
+        schema:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            pattern: \S
+        style: form
+        explode: true
+      - name: createdDateStart
+        in: query
+        required: false
+        description: Inclusive start time in epoch milliseconds, matched against createdAt. Nonnegative signed 64-bit
+          range. Omission leaves the start time unset.
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 9223372036854775807
+      - name: createdDateEnd
+        in: query
+        required: false
+        description: Exclusive end time in epoch milliseconds, matched against createdAt. Must not precede createdDateStart;
+          equal times return an empty page. Omission leaves the end time unset.
+        schema:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 9223372036854775807
+      - name: start
+        in: query
+        required: false
+        description: The offset. Defaults to 0. The sum of start and count must not exceed 20,000.
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 20000
+          default: 0
+      - name: count
+        in: query
+        required: false
+        description: The requested page size. Defaults to 10. The sum of start and count must not exceed 20,000.
+          Use a `count` from 1 to 100. `count=0` returns no profiles, and very large pages can fail with a `500`
+          error on every attempt.
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 20000
+          default: 10
+      responses:
+        '200':
+          description: A page of InMail stub profiles. The values array is empty when no profiles match.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MailStubsResponse'
+              examples:
+                example:
+                  summary: Example response
+                  value:
+                    paging:
+                      start: 0
+                      count: 10
+                      total: 1
+                      cacheKey: ''
+                    values:
+                    - firstName: Alex
+                      lastName: Example
+                      member: urn:li:person:example-person
+                      seat: urn:li:seat:123
+                      createdAt: '1790000000000'
+                      location:
+                        locationName: Example city
+                        countryCode: US
+                      position:
+                        title: Engineer
+                        company: Example company
+                    total: 1
+                    context: {}
+        '400':
+          description: 'The version header is missing, or a query parameter is invalid: a missing, blank, or malformed
+            `contract`; a blank or malformed owner URN; a negative or overflowing bound; an inverted date range;
+            nested paging; a noninteger or empty `count`; `start` plus `count` over 20,000; or an undefined query
+            parameter. Correct the request before retrying. Don''t retry it unchanged. The contract''s integration
+            doesn''t have InMail stub profiles turned on. Ask the customer to turn on InMail stub profiles.'
+        '401':
+          description: The access token is missing or invalid, or the customer hasn't enabled your application's
+            integration with the contract. Get a valid token, or check the contract and its integration with your
+            application.
+        '403':
+          description: The application doesn't have API access for this finder. Check the application's RSC or CRM
+            Connect API access with LinkedIn.
+        '404':
+          description: The request includes `q=contract` with `:findByContract`, or uses `:findByContract` with
+            version `202604`. Use the route and version together as shown in the request example, without `q`.
+        '414':
+          description: The request URL is too long. Provide up to 100 `owners` values per request; reduce the URL
+            length.
+        '431':
+          description: The request URL is too long. Provide up to 100 `owners` values per request; reduce the URL
+            length.
+        '426':
+          description: The requested version isn't active. Use an active version.
+        '429':
+          description: The application reached a call limit. Retry with exponential backoff. After the daily limit
+            is reached, requests fail until it resets at midnight UTC. The response has no `Retry-After` header.
+        '500':
+          description: The API encountered an error or timeout. Retry with exponential backoff. If the same request
+            keeps failing, use a smaller `count`.
+        '503':
+          description: The API encountered an error or timeout. Retry with exponential backoff. If the same request
+            keeps failing, use a smaller `count`.
+        '504':
+          description: The API encountered an error or timeout. Retry with exponential backoff. If the same request
+            keeps failing, use a smaller `count`.
+      description: 'Retrieve the limited profile information members agree to share after responding to a Recruiter
+        InMail.
+
+
+        Access requires API access for RSC or CRM Connect, a customer-enabled contract integration (CSA_API or CRM_CSA_API
+        with onboardingStatus ENABLED), and InMail stub profiles turned on. CRM Connect enables stub profiles automatically
+        with the integration; RSC requires the Recruiter admin''s per-contract setting.
+
+
+        Each application can make up to 100,000 calls a day. The limit resets at midnight UTC. REST and REST.li
+        requests are counted separately.
+
+
+        Use a `count` from 1 to 100. `count=0` returns no profiles, and very large pages can fail with a `500` error
+        on every attempt. Requests where start plus count exceeds 20,000 return 400. Profiles have no defined order.
+        Split larger searches into inclusive-start, exclusive-end creation-time windows; more than 20,000 profiles
+        in one millisecond cannot all be retrieved. For scheduled synchronization, overlap windows and skip stored
+        profiles by member, seat and createdAt.
+
+
+        Stop when values is empty, not when a page is short. Never request a page beyond the 20,000 window. Neither
+        total is an exact count or a stopping condition. Retry 429, 500, 503 and 504 with exponential backoff; reduce
+        count for persistent failures. Use the HTTP status code to handle errors. Don''t parse the error body or
+        depend on its media type; its fields can change. Use `message` only for logs.'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    ProfileLocation:
+      type: object
+      properties:
+        locationName:
+          type: string
+          description: Human-readable current profile location.
+        countryCode:
+          type: string
+          description: Two-letter country code.
+      description: Current profile location of the member.
+    Phone:
+      type: object
+      properties:
+        number:
+          type: string
+          description: Formatted phone number when provided.
+        extension:
+          type: string
+          description: Phone extension when provided.
+      description: Phone number at the time of sharing. The countryCode field isn't returned.
+    Position:
+      type: object
+      properties:
+        title:
+          type: string
+          description: Job title at sharing time.
+        company:
+          type: string
+          description: Company at sharing time.
+      description: Position of the member at the time of sharing.
+    MailStub:
+      type: object
+      properties:
+        firstName:
+          type: string
+          description: Member's first name.
+        lastName:
+          type: string
+          description: Member's last name.
+        member:
+          type: string
+          description: Partner-scoped person URN, not a raw member ID.
+        email:
+          type: string
+          description: Email address shared by the member.
+        phone:
+          $ref: '#/components/schemas/Phone'
+        location:
+          $ref: '#/components/schemas/ProfileLocation'
+        position:
+          $ref: '#/components/schemas/Position'
+        seat:
+          type: string
+          description: Recruiter seat URN with which the profile was shared.
+        createdAt:
+          type: string
+          description: Creation time in UTC epoch milliseconds, as an integer value serialized as a string, from
+            0 through 9223372036854775807.
+          pattern: ^0*(?:[0-9]{1,18}|[0-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6]|9223372036854775807)$
+        headline:
+          type: string
+          description: Member headline when provided.
+        profileUrl:
+          type: string
+          description: Public profile URL when provided.
+      description: An InMail stub profile the member shared.
+      required:
+      - firstName
+      - lastName
+      - member
+      - seat
+      - createdAt
+    Paging:
+      type: object
+      properties:
+        start:
+          type: integer
+          description: The request's start value, or 0 if omitted.
+          format: int32
+        count:
+          type: integer
+          description: The request's count value, or 10 if omitted; not the number of profiles returned.
+          format: int32
+        total:
+          type: integer
+          description: The same paging hint as top-level total, not an exact count of matching profiles.
+          format: int32
+        cacheKey:
+          type: string
+          description: Unused by this finder. Always an empty string.
+      description: The request's paging window. All four members are present, including zero values.
+      required:
+      - start
+      - count
+      - total
+      - cacheKey
+    MailStubsResponse:
+      type: object
+      properties:
+        values:
+          type: array
+          items:
+            $ref: '#/components/schemas/MailStub'
+          description: Profiles on this page; an empty page returns an empty array.
+        paging:
+          $ref: '#/components/schemas/Paging'
+        total:
+          type: integer
+          description: A paging hint, not an exact count. Equals start + count + 1 on a full page; otherwise the
+            number of profiles on the page. Zero means only that this page is empty. Do not use it to stop paging.
+          minimum: 0
+          maximum: 2147483647
+        context:
+          type: object
+          description: Unused by this finder. Always an empty object.
+      description: A page of InMail stub profiles. Optional profile fields without a value are omitted.
+      required:
+      - values
+      - paging
+      - total
+      - context

@@ -1,0 +1,471 @@
+openapi: 3.0.3
+info:
+  title: LinkedIn Talent Solutions APIs
+  version: '202611'
+servers:
+- url: https://api.linkedin.com
+security:
+- oauth2: []
+tags:
+- name: applications
+  description: Create, update, and delete applications from your applicant tracking system. This reference covers batch write operations.
+paths:
+  /rest/applications:batchDelete:
+    post:
+      operationId: batchDeleteApplications
+      summary: Delete up to 100 applications identified by keys.
+      tags:
+      - applications
+      description: |-
+        Delete up to 100 applications in one call, identified by their keys. Successful deletion also removes application notes, stages, interview feedback, resumes, and attachments. Missing related records are skipped. If deleting related data fails, the entry returns an error and the application is kept; resend that key.
+
+        Deleting a nonexistent application returns success for that key and other keys continue. Send each key once per batch. Retrying a delete is safe but does not guarantee exactly-once processing.
+
+        Both operations allow mixed-organization batches if the application is integrated with every organization. Otherwise the whole request returns HTTP 401, no per-entry results, and no writes or deletions.
+
+        ## Error handling
+
+        A batch can return HTTP `200` even when individual entries fail. Inspect every item in `responses`, match it by `key`, and handle its `error` separately from an HTTP failure. An entry's numeric `code` is not an HTTP status.
+
+        | HTTP status | Failure scope | Entry code | Message or condition | Cause | Corrective action |
+        |---|---|---|---|---|---|
+        |400|Whole request|Not applicable|Invalid request|The body is invalid JSON, a field has the wrong type, the batch exceeds 100 keys, or a key has an invalid organization URN.|Fix the request before resending. Nothing in the batch is deleted.|
+        |401|Whole request|Not applicable|Authentication or integration failure|The token is missing or invalid, or an organization in the batch isn't integrated with your application.|Fix authentication or the customer integration before resending. Nothing is deleted.|
+        |403|Whole request|Not applicable|Permission failure|The application lacks permission.|Fix permissions before resending.|
+        |500, 503, or 504|Whole request|Not applicable|Server error, unavailability, or timeout|The outcome is unknown for every key in the batch.|Resend the delete for every affected key with backoff.|
+
+        Whole-request failures have no `responses` array. They use Content-Type: application/json and a JSON body with numeric status (the HTTP status code) and string message. The body can differ in rare cases; act on the HTTP status without depending on the body or matching message text. No Retry-After header is sent.
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchDeleteApplicationsRequest'
+            examples:
+              sample:
+                summary: Delete two applications.
+                value:
+                  keys:
+                  - externalApplicationId: APPL123
+                    integrationContext: urn:li:organization:1000
+                  - externalApplicationId: APPL456
+                    integrationContext: urn:li:organization:1000
+      responses:
+        '200':
+          description: 'The batch was processed. Inspect each item in `responses`: `success` marks a completed entry and `error` describes an entry that failed. HTTP 200 does not mean every entry succeeded.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchDeleteApplicationsResponse'
+              examples:
+                sample:
+                  summary: Both applications deleted.
+                  value:
+                    responses:
+                    - key:
+                        externalApplicationId: APPL123
+                        integrationContext: urn:li:organization:1000
+                      success: {}
+                    - key:
+                        externalApplicationId: APPL456
+                        integrationContext: urn:li:organization:1000
+                      success: {}
+        '400':
+          description: Invalid JSON, wrong field type, more than 100 keys, or a key with an invalid organization URN. Nothing is deleted. Fix the request before resending. The JSON body contains numeric status and string message; the body can differ in rare cases, so act on the HTTP status.
+        '401':
+          description: Missing or invalid access token, or an organization in the batch isn't integrated with your application. Fix authentication or the customer integration before resending. Nothing is deleted and no per-entry results are returned.
+        '403':
+          description: The application lacks permission. Fix permissions before resending.
+        '500':
+          description: Server error with an unknown outcome. Resend the delete for every affected key with backoff.
+        '503':
+          description: API unavailability with an unknown outcome. Resend the delete for every affected key with backoff.
+        '504':
+          description: Timeout with an unknown outcome. Resend the delete for every affected key with backoff.
+        default:
+          description: |-
+            A whole-request failure has no `responses` array. It uses Content-Type: application/json and a JSON body with numeric status (the HTTP status code) and string message. The body can differ in rare cases; act on the HTTP status, not the per-entry error schema or message text. No Retry-After header is sent.
+  /rest/applications:batchUpdate:
+    post:
+      operationId: batchUpdateApplications
+      summary: Create or update up to 100 applications.
+      tags:
+      - applications
+      description: |-
+        Create or update up to 100 applications in one call. Each envelope pairs an application key with its data. Updates replace the whole record; provide all available fields. Omission clears stored fields; accessRestricted has the default false.
+
+        Send each key once per batch. After an unknown outcome, resend the latest application for every affected key with backoff; never resend an older version after a newer version. There is no idempotency key, automatic retry, or exactly-once guarantee.
+
+        Both operations allow mixed-organization batches if the application is integrated with every organization. Otherwise the whole request returns HTTP 401, no per-entry results, and no writes or deletions.
+
+        ## Error handling
+
+        A batch can return HTTP `200` even when individual entries fail. Inspect every item in `responses`, match it by `key`, and handle its `error` separately from an HTTP failure. An entry's numeric `code` is not an HTTP status.
+
+        | HTTP status | Failure scope | Entry code | Message or condition | Cause | Corrective action |
+        |---|---|---|---|---|---|
+        |400|Whole request|Not applicable|Invalid request|The body is invalid JSON, a field has the wrong type, the batch exceeds 100 envelopes, or a key has an invalid organization URN.|Fix the request before resending. Nothing in the batch is written.|
+        |401|Whole request|Not applicable|Authentication or integration failure|The token is missing or invalid, or an organization in the batch isn't integrated with your application.|Fix authentication or the customer integration before resending. Nothing is written.|
+        |403|Whole request|Not applicable|Permission failure|The application lacks permission.|Fix permissions before resending.|
+        |500, 503, or 504|Whole request|Not applicable|Server error, unavailability, or timeout|The outcome is unknown for every key in the batch.|Resend the latest data for every affected key with backoff.|
+        |200|Individual entry|3 (INVALID_ARGUMENT)|`externalJobRequisitionId is required to be passed in the payload`|`externalJobRequisitionId` was omitted.|Provide `externalJobRequisitionId` for the failed entry.|
+
+        Entry messages start with the input index and key, for example `Entry at index 1 (externalApplicationId=APPL456): `. Do not match message text as a stable error identifier.
+
+        Whole-request failures have no `responses` array. They use Content-Type: application/json and a JSON body with numeric status (the HTTP status code) and string message. The body can differ in rare cases; act on the HTTP status without depending on the body or matching message text. No Retry-After header is sent.
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchUpdateApplicationsRequest'
+            examples:
+              sample:
+                summary: Create or update two applications.
+                value:
+                  envelopes:
+                  - key:
+                      externalApplicationId: APPL123
+                      integrationContext: urn:li:organization:2414183
+                    value:
+                      externalCandidateId: CAND123
+                      externalCreatedAt: '1484864187000'
+                      externalLastModifiedAt: '1484864187000'
+                      accessRestricted: false
+                      externalJobRequisitionId: JOBR123
+                      externalJobPostingName: Senior Tester
+                      candidateEmail: bar@example.com
+                      firstName: John
+                      lastName: Doe
+                      source: Referral
+                  - key:
+                      externalApplicationId: APPL456
+                      integrationContext: urn:li:organization:2414183
+                    value:
+                      externalCandidateId: CAND456
+                      externalCreatedAt: '1484864187000'
+                      externalLastModifiedAt: '1484864187000'
+                      externalJobRequisitionId: JOBR456
+                      externalJobPostingName: Senior Manager
+                      candidateEmail: foo@example.com
+                      dispositionReason: Position filled
+                      firstName: Jane
+                      lastName: Doe
+                      source: Job Board
+      responses:
+        '200':
+          description: 'The batch was processed. Inspect each item in `responses`: `success` marks a completed entry and `error` describes an entry that failed. HTTP 200 does not mean every entry succeeded.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchUpdateApplicationsResponse'
+              examples:
+                sample:
+                  summary: Both applications created or updated.
+                  value:
+                    responses:
+                    - key:
+                        externalApplicationId: APPL123
+                        integrationContext: urn:li:organization:2414183
+                      success: {}
+                    - key:
+                        externalApplicationId: APPL456
+                        integrationContext: urn:li:organization:2414183
+                      success: {}
+                mixed:
+                  summary: The second envelope omitted externalJobRequisitionId.
+                  value:
+                    responses:
+                    - key:
+                        externalApplicationId: APPL123
+                        integrationContext: urn:li:organization:2414183
+                      success: {}
+                    - key:
+                        externalApplicationId: APPL456
+                        integrationContext: urn:li:organization:2414183
+                      error:
+                        code: 3
+                        message: 'Entry at index 1 (externalApplicationId=APPL456): externalJobRequisitionId is required to be passed in the payload'
+        '400':
+          description: Invalid JSON, wrong field type, more than 100 envelopes, or a key with an invalid organization URN. Nothing is written. Fix the request before resending. The JSON body contains numeric status and string message; the body can differ in rare cases, so act on the HTTP status.
+        '401':
+          description: Missing or invalid access token, or an organization in the batch isn't integrated with your application. Fix authentication or the customer integration before resending. Nothing is written and no per-entry results are returned.
+        '403':
+          description: The application lacks permission. Fix permissions before resending.
+        '500':
+          description: Server error with an unknown outcome. Resend the latest data for every affected key with backoff.
+        '503':
+          description: API unavailability with an unknown outcome. Resend the latest data for every affected key with backoff.
+        '504':
+          description: Timeout with an unknown outcome. Resend the latest data for every affected key with backoff.
+        default:
+          description: |-
+            A whole-request failure has no `responses` array. It uses Content-Type: application/json and a JSON body with numeric status (the HTTP status code) and string message. The body can differ in rare cases; act on the HTTP status, not the per-entry error schema or message text. No Retry-After header is sent.
+components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://www.linkedin.com/oauth/v2/accessToken
+          scopes: {}
+  parameters:
+    LinkedInVersion:
+      name: LinkedIn-Version
+      in: header
+      required: true
+      description: |-
+        Use 202611 for these REST batch operations. The pattern checks header syntax only.
+      schema:
+        type: string
+        pattern: ^\d{6}(\.\d{2})?$
+        example: '202611'
+  schemas:
+    Any:
+      type: object
+      properties:
+        '@type':
+          type: string
+      additionalProperties: true
+      description: A typed payload identified by @type.
+    Application:
+      type: object
+      description: Application details submitted by your system. Provide identity fields in the associated key, not in this value. The request contract requires at least one nonempty name, but neither version enforces that rule. Omitted or null names clear stored values; empty strings are stored as empty.
+      properties:
+        externalCreatedAt:
+          oneOf:
+          - type: integer
+            format: uint64
+            minimum: 1
+            maximum: 18446744073709551615
+          - type: string
+            format: uint64
+            pattern: '^[0-9]+$'
+          description: 'The creation time in milliseconds since the Unix epoch, greater than zero. Send a JSON integer or a string of digits representing an unsigned 64-bit integer. The string pattern checks digits only, not the numeric range.'
+          example: '1484864187000'
+        externalLastModifiedAt:
+          oneOf:
+          - type: integer
+            format: uint64
+            minimum: 1
+            maximum: 18446744073709551615
+          - type: string
+            format: uint64
+            pattern: '^[0-9]+$'
+          description: 'The last modification time in milliseconds since the Unix epoch, greater than zero and greater than or equal to externalCreatedAt. Send a JSON integer or a string of digits representing an unsigned 64-bit integer. The string pattern checks digits only, not the numeric range or timestamp ordering.'
+          example: '1484864187000'
+        candidateEmail:
+          type: string
+          format: email
+          description: 'Candidate email address as entered on the application. Email must follow `X@X.X` pattern. Candidate email is required whenever available, to match ATS candidates with LinkedIn members. If candidate email is not available for an application, member matching will be attempted using the candidate’s name, job title, and company.'
+          example: bar@example.com
+        firstName:
+          type: string
+          minLength: 1
+          description: 'The candidate''s first name. The request contract requires at least one nonempty name. This rule is not enforced; omitted or null names clear stored values and empty strings are stored as empty.'
+          example: John
+        lastName:
+          type: string
+          minLength: 1
+          description: 'The candidate''s last name. The request contract requires at least one nonempty name. This rule is not enforced; omitted or null names clear stored values and empty strings are stored as empty.'
+          example: Doe
+        externalCandidateId:
+          type: string
+          description: 'Candidate''s unique identifier in your ATS'
+          example: CAND123
+        externalJobPostingName:
+          type: string
+          minLength: 1
+          pattern: '\S'
+          description: 'The name in your ATS of the job being applied to. Provide a nonblank value with a minimum length of one.'
+          example: Senior Tester
+        source:
+          type: string
+          minLength: 1
+          description: 'Where the application originated within your ATS. For example, "Job Board" or "Referral". Minimum length: 1.'
+          example: Referral
+        dispositionReason:
+          type: string
+          nullable: true
+          description: 'The reason the candidate was not hired. Version 202611 stores this value; 202604 ignored it. Omission or explicit null clears the stored value. Numbers or objects fail the whole request with HTTP 400.'
+        accessRestricted:
+          type: boolean
+          default: false
+          enum:
+          - false
+          description: 'The access-restriction flag, with default false. Send false or omit it.'
+        externalJobRequisitionId:
+          type: string
+          description: 'Unique identifier in your ATS of the job requisition being applied to. Minimum length:1.'
+          example: JOBR123
+          minLength: 1
+      required:
+      - externalCreatedAt
+      - externalLastModifiedAt
+      - externalJobPostingName
+      - source
+      - externalJobRequisitionId
+      anyOf:
+      - required:
+        - firstName
+      - required:
+        - lastName
+    ApplicationKey:
+      type: object
+      description: The compound key identifying an application by its external application identifier and customer organization URN.
+      properties:
+        externalApplicationId:
+          type: string
+          description: Use your job application id as the value.
+          example: APPL123
+        integrationContext:
+          type: string
+          description: 'Use the customer''s organization id as the value. The format should be `urn:li:organization:{id}`.'
+          example: urn:li:organization:2414183
+    ApplicationRequestKey:
+      allOf:
+      - $ref: '#/components/schemas/ApplicationKey'
+      - type: object
+        required:
+        - externalApplicationId
+        - integrationContext
+      description: The request key requires both identity fields. Response-key presence constraints are not strengthened by this request-only requirement.
+    BatchDeleteApplicationsRequest:
+      type: object
+      description: Request to batch delete applications.
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApplicationRequestKey'
+          maxItems: 100
+          description: Keys of the applications to delete, at most 100 per call. An empty list deletes nothing and returns an empty `responses` list.
+      required:
+      - keys
+    BatchDeleteApplicationsResponse:
+      type: object
+      description: Response for a batch delete operation.
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchDeleteApplicationsResponse.BatchDeleteIndividualResponse'
+          description: Per-entity results for the delete operation.
+    BatchDeleteApplicationsResponse.BatchDeleteIndividualResponse:
+      type: object
+      description: |-
+        Per-entity result for a batch delete operation.
+
+        Exactly one of `success` or `error` is present directly beside `key`, without a separate `result` wrapper.
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/ApplicationKey'
+          description: The compound key identifying this result.
+        success:
+          allOf:
+          - $ref: '#/components/schemas/Empty'
+          description: The empty success marker. The response does not return the application.
+        error:
+          allOf:
+          - $ref: '#/components/schemas/Status'
+          description: Error details on failure.
+      required:
+      - key
+      allOf:
+      - not:
+          required:
+          - success
+          - error
+      - oneOf:
+        - required:
+          - success
+        - required:
+          - error
+    BatchUpdateApplicationsRequest:
+      type: object
+      description: Request to batch create/update applications.
+      properties:
+        envelopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchUpdateApplicationsRequest.Envelope'
+          maxItems: 100
+          description: Applications to create or update, at most 100 per call. An empty list writes nothing and returns an empty `responses` list.
+      required:
+      - envelopes
+    BatchUpdateApplicationsRequest.Envelope:
+      type: object
+      description: A single envelope in a batch update request, pairing a compound key with the application data.
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/ApplicationRequestKey'
+          description: The compound key identifying this application.
+        value:
+          allOf:
+          - $ref: '#/components/schemas/Application'
+          description: The application data to create or update.
+      required:
+      - key
+      - value
+    BatchUpdateApplicationsResponse:
+      type: object
+      description: Response for a batch update operation.
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchUpdateApplicationsResponse.BatchUpdateIndividualResponse'
+          description: Per-entity results for processed envelopes.
+    BatchUpdateApplicationsResponse.BatchUpdateIndividualResponse:
+      type: object
+      description: |-
+        Per-entity result for a batch update operation.
+
+        Exactly one of `success` or `error` is present directly beside `key`, without a separate `result` wrapper.
+      properties:
+        key:
+          allOf:
+          - $ref: '#/components/schemas/ApplicationKey'
+          description: The compound key identifying this result.
+        success:
+          allOf:
+          - $ref: '#/components/schemas/Empty'
+          description: |-
+            The empty success marker. The response does not return the application.
+            Do not rely on the API to normalize the fields you send.
+        error:
+          allOf:
+          - $ref: '#/components/schemas/Status'
+          description: Error details on failure.
+      required:
+      - key
+      allOf:
+      - not:
+          required:
+          - success
+          - error
+      - oneOf:
+        - required:
+          - success
+        - required:
+          - error
+    Empty:
+      type: object
+      description: An empty object.
+    Status:
+      type: object
+      description: 'An individual entry failure, not the whole-request HTTP error envelope. `code` uses canonical status codes: 3 is INVALID_ARGUMENT and 5 is NOT_FOUND. These are not HTTP statuses or an exhaustive code list. `message` is developer-facing English text; do not match its exact wording. The public entry error projection exposes only `code` and `message`.'
+      properties:
+        code:
+          type: integer
+          format: int32
+          description: Canonical status code (for example 3 = INVALID_ARGUMENT, 5 = NOT_FOUND), not an HTTP status.
+        message:
+          type: string
+          description: Developer-facing error message, in English.

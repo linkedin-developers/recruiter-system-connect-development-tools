@@ -1,0 +1,278 @@
+openapi: 3.0.3
+info:
+  title: Sync pipeline stages
+  version: '202611'
+  description: Create, update, and delete CRM pipeline stages with keyed batch requests.
+servers:
+- url: https://api.linkedin.com
+security:
+- bearerAuth: []
+paths:
+  /rest/pipelineStages:batchUpdate:
+    post:
+      operationId: batchUpdatePipelineStages
+      summary: Create or update pipeline stages
+      parameters:
+      - name: LinkedIn-Version
+        in: header
+        required: true
+        description: The requested API version.
+        schema:
+          type: string
+          enum:
+          - '202611'
+      requestBody:
+        required: true
+        description: JSON request object.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRequest'
+            example:
+              envelopes:
+              - key: &id001
+                  externalPipelineId: pipeline-example
+                  integrationContext: urn:li:organization:123
+                  externalPipelineStageId: stage-example
+                value:
+                  stageCategory: INTERVIEW
+                  stageDetails: Interview
+                  externalCreatedAt: 1790000000000
+                  externalLastModifiedAt: 1790000000000
+      responses:
+        '200':
+          description: Batch outcome. Each entry has a result keyed by its compound key, with either `success` or `error`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchResponse'
+              example: &id002
+                responses:
+                - key: *id001
+                  success: {}
+        default:
+          description: Whole-request failure. LinkedIn processes no entries. The body contains `message` and `status`;
+            refer to Error conditions and recovery.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                message: Batch size 101 exceeds maximum of 100
+                status: 400
+  /rest/pipelineStages:batchDelete:
+    post:
+      operationId: batchDeletePipelineStages
+      summary: Delete pipeline stages
+      parameters:
+      - name: LinkedIn-Version
+        in: header
+        required: true
+        description: The requested API version.
+        schema:
+          type: string
+          enum:
+          - '202611'
+      requestBody:
+        required: true
+        description: JSON request object.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteRequest'
+            example:
+              keys:
+              - *id001
+      responses:
+        '200':
+          description: Batch outcome. Each entry has a result keyed by its compound key, with either `success` or `error`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchResponse'
+              example: *id002
+        default:
+          description: Whole-request failure. LinkedIn processes no entries. The body contains `message` and `status`;
+            refer to Error conditions and recovery.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                message: Batch size 101 exceeds maximum of 100
+                status: 400
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    ErrorResponse:
+      type: object
+      description: Whole-request error.
+      properties:
+        message:
+          type: string
+          description: The error message. Do not depend on its exact wording.
+        status:
+          type: integer
+          description: The HTTP status code.
+    PipelineStageKey:
+      type: object
+      properties:
+        externalPipelineId:
+          type: string
+          description: Pipeline identifier in your CRM. Must not be empty or contain only whitespace. Maximum 100 characters.
+          minLength: 1
+          maxLength: 100
+        integrationContext:
+          type: string
+          description: Customer organization URN, for example urn:li:organization:123. A malformed URN fails the
+            whole request.
+          minLength: 1
+        externalPipelineStageId:
+          type: string
+          description: Pipeline stage identifier in your CRM. Must not be empty or contain only whitespace. Maximum 100 characters.
+          minLength: 1
+          maxLength: 100
+      description: ''
+      required:
+      - externalPipelineId
+      - integrationContext
+      - externalPipelineStageId
+    PipelineStage:
+      type: object
+      properties:
+        stageCategory:
+          type: string
+          description: Stage category.
+          enum:
+          - NURTURE
+          - LEAD
+          - CONTACTED
+          - REPLIED
+          - APPLIED
+          - SCREEN
+          - INTERVIEW
+          - OFFER
+          - HIRED
+          - REJECTED
+          - DECLINED
+          - ARCHIVED
+          - OTHER
+        stageDetails:
+          type: string
+          description: Stage details. Must not be empty or contain only whitespace.
+          minLength: 1
+        externalCreatedAt:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Creation time in milliseconds since the Unix epoch. Must be greater than 0.
+        externalLastModifiedAt:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Last-modified time in milliseconds since the Unix epoch. Must be greater than 0 and not earlier than
+            externalCreatedAt.
+      description: ''
+      required:
+      - stageCategory
+      - stageDetails
+      - externalCreatedAt
+      - externalLastModifiedAt
+    Envelope:
+      type: object
+      properties:
+        key:
+          $ref: '#/components/schemas/PipelineStageKey'
+        value:
+          $ref: '#/components/schemas/PipelineStage'
+      description: ''
+      required:
+      - key
+      - value
+    UpdateRequest:
+      type: object
+      properties:
+        envelopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Envelope'
+          description: Entries to create or update. Provide 1 to 100 entries; an empty array fails the whole request.
+          maxItems: 100
+          minItems: 1
+      description: ''
+      required:
+      - envelopes
+    DeleteRequest:
+      type: object
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/PipelineStageKey'
+          description: Keys to delete. Provide 1 to 100 keys; an empty array fails the whole request.
+          maxItems: 100
+          minItems: 1
+      description: ''
+      required:
+      - keys
+    EntryError:
+      type: object
+      properties:
+        code:
+          type: integer
+          description: The entry error code. `3` means the entry failed validation.
+        message:
+          type: string
+          description: The error message. Do not depend on its exact wording.
+      description: ''
+    Result:
+      type: object
+      properties:
+        key:
+          $ref: '#/components/schemas/ResponsePipelineStageKey'
+        success:
+          type: object
+          properties: {}
+          description: Empty success acknowledgement; no entity is returned.
+        error:
+          $ref: '#/components/schemas/EntryError'
+      description: ''
+      required:
+      - key
+      oneOf:
+      - required:
+        - success
+        not:
+          required:
+          - error
+      - required:
+        - error
+        not:
+          required:
+          - success
+    BatchResponse:
+      type: object
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: '#/components/schemas/Result'
+          description: Correlate results by compound key.
+      description: ''
+    ResponsePipelineStageKey:
+      type: object
+      properties:
+        externalPipelineId:
+          type: string
+          description: Pipeline identifier in your CRM. Must not be empty.
+        integrationContext:
+          type: string
+          description: Customer organization URN, for example urn:li:organization:123. A malformed URN fails the
+            whole request.
+        externalPipelineStageId:
+          type: string
+          description: Pipeline stage identifier in your CRM. Must not be empty.
+      description: The key exactly as you sent it. If the request omitted a key field, this key omits it too.
