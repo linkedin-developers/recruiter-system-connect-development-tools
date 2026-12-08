@@ -1,0 +1,439 @@
+openapi: 3.0.3
+info:
+  title: LinkedIn Talent Solutions APIs
+  version: '202611'
+servers:
+- url: https://api.linkedin.com
+security:
+- oauth2: []
+tags:
+- name: entityAclAssignees
+  description: Manage associations between customer users and access control lists (ACLs) for Recruiter System Connect (RSC) and CRM Connect integrations.
+paths:
+  /rest/entityAclAssignees:batchDelete:
+    post:
+      operationId: batchDeleteEntityAclAssignees
+      summary: Delete ACL assignees, up to 100 entries per batch.
+      tags:
+      - entityAclAssignees
+      description: |-
+        Delete ACL assignees by compound key. Available to applications configured for RSC or CRM Connect; either program is sufficient.
+
+        - Each key is one entry. LinkedIn validates each entry separately and returns one result for each entry. Results can be in a different order from the request; match them by key.
+        - Deleting an assignee that doesn't exist returns success.
+        - An empty batch returns `200 OK` with `{"responses":[]}`. A batch with more than 100 entries fails with `400 Bad Request`, and no entries are applied.
+        - Batches aren't atomic. After a timeout or a server error, some entries might already be applied. Resend the same keys, unless you've since re-added the same assignee; in that case, reconcile with a finder first.
+        - All `entityAclAssignees` operations share a quota of 100,000 requests per day (UTC).
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchDeleteEntityAclAssigneesRequest'
+            examples:
+              example:
+                summary: Delete one ACL assignee.
+                value:
+                  keys:
+                  - assignee: urn:li:person:{person_id}
+                    integrationContext: urn:li:organization:1234
+                    externalEntityAclId: acl-example
+      responses:
+        '200':
+          description: The entry results. A `200 OK` response can include entry errors, so check every result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchDeleteEntityAclAssigneesResponse'
+              examples:
+                example:
+                  summary: One successful entry.
+                  value:
+                    responses:
+                    - key:
+                        assignee: urn:li:person:{person_id}
+                        integrationContext: urn:li:organization:1234
+                        externalEntityAclId: acl-example
+                      success: {}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /rest/entityAclAssignees:batchUpdate:
+    post:
+      operationId: batchUpdateEntityAclAssignees
+      summary: Create or update ACL assignees, up to 100 entries per batch.
+      tags:
+      - entityAclAssignees
+      description: |-
+        Create or update ACL assignees. Available to applications configured for RSC or CRM Connect; either program is sufficient.
+
+        - Each envelope pairs a `key` with a `value` and is one entry. Provide identifiers only in the key and both timestamps in the value.
+        - LinkedIn validates each entry separately and returns one result for each entry. Results can be in a different order from the request; match them by key.
+        - The action is idempotent by key. The stored assignee matches the last value you send.
+        - An empty batch returns `200 OK` with `{"responses":[]}`. A batch with more than 100 entries fails with `400 Bad Request`, and no entries are applied.
+        - Batches aren't atomic. After a timeout or a server error, some entries might already be applied. Resend the same entries, unless you've since sent a later change for the same assignee; in that case, reconcile with a finder first.
+        - All `entityAclAssignees` operations share a quota of 100,000 requests per day (UTC).
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchUpdateEntityAclAssigneesRequest'
+            examples:
+              example:
+                summary: Create or update one ACL assignee.
+                value:
+                  envelopes:
+                  - key:
+                      assignee: urn:li:person:{person_id}
+                      integrationContext: urn:li:organization:1234
+                      externalEntityAclId: acl-example
+                    value:
+                      externalCreatedAt: '1792454400000'
+                      externalLastModifiedAt: '1792454400000'
+      responses:
+        '200':
+          description: The entry results. A `200 OK` response can include entry errors, so check every result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchUpdateEntityAclAssigneesResponse'
+              examples:
+                example:
+                  summary: One successful entry.
+                  value:
+                    responses:
+                    - key:
+                        assignee: urn:li:person:{person_id}
+                        integrationContext: urn:li:organization:1234
+                        externalEntityAclId: acl-example
+                      success: {}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /rest/entityAclAssignees:findByAcl:
+    get:
+      operationId: findByAcl
+      summary: Find the customer users assigned to an ACL.
+      tags:
+      - entityAclAssignees
+      description: |-
+        Find the customer users assigned to an ACL. Available to applications configured for RSC.
+
+        - Provide the parameters as URL-encoded query parameters. This request has no body.
+        - To get all results, start with `paging.start=0`. For each next request, add the number of values returned to `paging.start`. Stop when a page returns no values.
+        - `paging.total` is always `0`, and the response doesn't include a link to the next page. Results can change between pages if ACL memberships change.
+        - All `entityAclAssignees` operations share a quota of 100,000 requests per day (UTC).
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      - name: externalEntityAclId
+        in: query
+        required: true
+        description: The nonempty ACL identifier in your ATS.
+        schema:
+          type: string
+          minLength: 1
+      - name: integrationContext
+        in: query
+        required: true
+        description: The customer organization URN, for example `urn:li:organization:1234`.
+        schema:
+          type: string
+      - $ref: '#/components/parameters/PagingStart'
+      - $ref: '#/components/parameters/PagingCount'
+      responses:
+        '200':
+          description: The matching ACL assignees. When nothing matches, `values` is empty.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindEntityAclAssigneesResponse'
+              examples:
+                example:
+                  $ref: '#/components/examples/FindByAclResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /rest/entityAclAssignees:findByCriteria:
+    get:
+      operationId: findByCriteria
+      summary: Find the ACLs that a customer user is assigned to.
+      tags:
+      - entityAclAssignees
+      description: |-
+        Find the ACLs that a customer user is assigned to. Available to applications configured for RSC or CRM Connect; either program is sufficient.
+
+        - Provide the parameters as URL-encoded query parameters. This request has no body.
+        - To get all results, start with `paging.start=0`. For each next request, add the number of values returned to `paging.start`. Stop when a page returns no values.
+        - `paging.total` is always `0`, and the response doesn't include a link to the next page. Results can change between pages if ACL memberships change.
+        - All `entityAclAssignees` operations share a quota of 100,000 requests per day (UTC).
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      - name: assignee
+        in: query
+        required: true
+        description: The person URN for a bound customer user, for example `urn:li:person:{person_id}`.
+        schema:
+          type: string
+      - name: integrationContext
+        in: query
+        required: true
+        description: The customer organization URN, for example `urn:li:organization:1234`.
+        schema:
+          type: string
+      - $ref: '#/components/parameters/PagingStart'
+      - $ref: '#/components/parameters/PagingCount'
+      responses:
+        '200':
+          description: The matching ACL assignees. When nothing matches, `values` is empty.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindEntityAclAssigneesResponse'
+              examples:
+                example:
+                  $ref: '#/components/examples/FinderResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://www.linkedin.com/oauth/v2/accessToken
+          scopes: {}
+  parameters:
+    LinkedInVersion:
+      name: LinkedIn-Version
+      in: header
+      required: true
+      description: The requested API version.
+      schema:
+        type: string
+        example: '202611'
+    PagingStart:
+      name: paging.start
+      in: query
+      required: false
+      description: The zero-based offset of the first result. The default is `0`.
+      schema:
+        type: integer
+        format: int32
+        minimum: 0
+        default: 0
+    PagingCount:
+      name: paging.count
+      in: query
+      required: false
+      description: The maximum number of results to return. If you omit it or set it to `0`, LinkedIn uses a default page size.
+      schema:
+        type: integer
+        format: int32
+        minimum: 0
+  examples:
+    FindByAclResponse:
+      summary: One matching ACL assignee. Find by ACL doesn't return timestamps.
+      value:
+        paging:
+          start: 0
+          count: 1
+          total: 0
+          cacheKey: ''
+        values:
+        - assignee: urn:li:person:{person_id}
+          integrationContext: urn:li:organization:1234
+          externalEntityAclId: acl-example
+    FinderResponse:
+      summary: One matching ACL association.
+      value:
+        paging:
+          start: 0
+          count: 1
+          total: 0
+          cacheKey: ''
+        values:
+        - assignee: urn:li:person:{person_id}
+          integrationContext: urn:li:organization:1234
+          externalEntityAclId: acl-example
+          externalCreatedAt: '1792454400000'
+          externalLastModifiedAt: '1792454400000'
+  responses:
+    BadRequest:
+      description: |-
+        The request is invalid, and no entries are applied. Causes include a missing `LinkedIn-Version` header, a request body that isn't valid JSON, a batch with more than 100 entries, or, for finders, an invalid `assignee` or `integrationContext`. Correct the request before retrying.
+    Unauthorized:
+      description: The access token is missing, expired, or invalid. Get a new token before retrying.
+  schemas:
+    EntityAclAssigneeKey:
+      type: object
+      description: The compound key that identifies an ACL assignee. In a batch result, the key contains the key fields you sent, so a key for an entry with a missing key field is incomplete. Don't send the same key more than once in a batch.
+      properties:
+        assignee:
+          type: string
+          description: The person URN for a bound customer user, for example `urn:li:person:{person_id}`.
+        integrationContext:
+          type: string
+          description: The customer organization URN, for example `urn:li:organization:1234`.
+        externalEntityAclId:
+          type: string
+          description: The ACL identifier in your ATS or CRM.
+    EntityAclAssigneeRequestKey:
+      allOf:
+      - $ref: '#/components/schemas/EntityAclAssigneeKey'
+      - type: object
+        required: [assignee, integrationContext, externalEntityAclId]
+        properties:
+          externalEntityAclId:
+            type: string
+            minLength: 1
+            description: The nonempty ACL identifier in your ATS or CRM.
+    Timestamp:
+      type: string
+      pattern: '^[0-9]+$'
+      description: Milliseconds since the Unix epoch, sent as a string of digits.
+      example: '1792454400000'
+    EntityAclAssigneeValue:
+      type: object
+      description: The timestamps for an ACL assignee. Provide `assignee`, `integrationContext`, and `externalEntityAclId` only in the key.
+      properties:
+        externalCreatedAt:
+          allOf:
+          - $ref: '#/components/schemas/Timestamp'
+          description: The time the assignee was added to the ACL in your system.
+        externalLastModifiedAt:
+          allOf:
+          - $ref: '#/components/schemas/Timestamp'
+          description: The time the assignee was last modified in your system.
+      required: [externalCreatedAt, externalLastModifiedAt]
+    Envelope:
+      type: object
+      description: One create or update entry.
+      properties:
+        key:
+          $ref: '#/components/schemas/EntityAclAssigneeRequestKey'
+        value:
+          $ref: '#/components/schemas/EntityAclAssigneeValue'
+      required: [key, value]
+    BatchUpdateEntityAclAssigneesRequest:
+      type: object
+      properties:
+        envelopes:
+          type: array
+          maxItems: 100
+          description: The entries to create or update. Provide up to 100 entries.
+          items:
+            $ref: '#/components/schemas/Envelope'
+      required: [envelopes]
+    BatchDeleteEntityAclAssigneesRequest:
+      type: object
+      properties:
+        keys:
+          type: array
+          maxItems: 100
+          description: The keys to delete. Provide up to 100 keys.
+          items:
+            $ref: '#/components/schemas/EntityAclAssigneeRequestKey'
+      required: [keys]
+    EntryResult:
+      type: object
+      description: The result for one entry. Contains `key` and exactly one of `success` or `error`.
+      properties:
+        key:
+          $ref: '#/components/schemas/EntityAclAssigneeKey'
+        success:
+          type: object
+          description: An empty object when the entry succeeds. No entity is returned.
+        error:
+          $ref: '#/components/schemas/EntryError'
+      required: [key]
+      oneOf:
+      - required: [success]
+      - required: [error]
+    EntryError:
+      type: object
+      description: The error for one entry. The other entries in the batch are still processed. Correct the entry and resend only that entry.
+      properties:
+        code:
+          type: integer
+          format: int32
+          description: The entry error code. `3` means the entry failed validation.
+        message:
+          type: string
+          description: The error message. Don't depend on its exact wording.
+      required: [code]
+    BatchUpdateEntityAclAssigneesResponse:
+      type: object
+      properties:
+        responses:
+          type: array
+          description: The entry results.
+          items:
+            $ref: '#/components/schemas/EntryResult'
+    BatchDeleteEntityAclAssigneesResponse:
+      type: object
+      properties:
+        responses:
+          type: array
+          description: The entry results.
+          items:
+            $ref: '#/components/schemas/EntryResult'
+    EntityAclAssignee:
+      type: object
+      description: A matching ACL assignee.
+      properties:
+        assignee:
+          type: string
+          description: The person URN.
+        integrationContext:
+          type: string
+          description: The customer organization URN.
+        externalEntityAclId:
+          type: string
+          description: The ACL identifier in your ATS or CRM.
+        externalCreatedAt:
+          allOf:
+          - $ref: '#/components/schemas/Timestamp'
+          description: The creation time. Returned by findByCriteria only.
+        externalLastModifiedAt:
+          allOf:
+          - $ref: '#/components/schemas/Timestamp'
+          description: The last-modified time. Returned by findByCriteria only.
+      required: [assignee, integrationContext, externalEntityAclId]
+    ResponsePaging:
+      type: object
+      properties:
+        start:
+          type: integer
+          format: int32
+          description: The offset of the first result.
+        count:
+          type: integer
+          format: int32
+          description: The number of values returned on this page, not the page size you requested.
+        total:
+          type: integer
+          format: int32
+          description: Always `0`. Don't use it to count results.
+        cacheKey:
+          type: string
+          description: Always empty. Ignore it.
+    FindEntityAclAssigneesResponse:
+      type: object
+      properties:
+        paging:
+          $ref: '#/components/schemas/ResponsePaging'
+        values:
+          type: array
+          description: The matching ACL assignees. Empty when nothing matches.
+          items:
+            $ref: '#/components/schemas/EntityAclAssignee'

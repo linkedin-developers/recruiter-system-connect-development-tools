@@ -1,0 +1,223 @@
+openapi: 3.0.3
+info:
+  title: Retrieve purged exported candidates
+  version: '202611'
+  description: Find candidates exported by your application whose LinkedIn accounts have since been purged.
+servers:
+- url: https://api.linkedin.com
+security:
+- oauth2: []
+tags:
+- name: purgedExportedCandidates
+  description: Retrieve candidates whose exported profiles have been purged.
+paths:
+  /rest/purgedExportedCandidates:findByCriteria:
+    get:
+      operationId: findByCriteria
+      summary: Find purged exported candidates
+      tags:
+      - purgedExportedCandidates
+      description: Find the candidates purged within a time range. Results include only candidates exported through
+        One Click Export by the calling application, identified from the access token. Use offset paging; stop when
+        a page returns no values. The request quota is 100,000 requests per day (UTC). An error fails the whole
+        request. This read-only request is safe to repeat; we recommend exponential backoff between retries.
+      parameters:
+      - name: LinkedIn-Version
+        in: header
+        required: true
+        description: The requested API version.
+        schema:
+          type: string
+          enum:
+          - '202611'
+        example: '202611'
+      - name: timeRange.start
+        in: query
+        required: true
+        description: The start of the purge-time range, in milliseconds since the Unix epoch, as a string of digits.
+          Inclusive.
+        schema:
+          type: string
+          pattern: ^\d+$
+        example: '1589747047000'
+      - name: timeRange.end
+        in: query
+        required: true
+        description: The end of the purge-time range, in milliseconds since the Unix epoch, as a string of digits.
+          Inclusive. If the start is later than the end, the request returns no candidates.
+        schema:
+          type: string
+          pattern: ^\d+$
+        example: '1592425447000'
+      - name: exportType
+        in: query
+        required: false
+        description: The export feature. If omitted, ONE_CLICK_EXPORT is used.
+        schema:
+          type: string
+          enum:
+          - ONE_CLICK_EXPORT
+          default: ONE_CLICK_EXPORT
+        example: ONE_CLICK_EXPORT
+      - name: paging.start
+        in: query
+        required: false
+        description: The zero-based offset of the first result.
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+        example: 0
+      - name: paging.count
+        in: query
+        required: false
+        description: The maximum number of results to return. If omitted or 0, LinkedIn uses a default page size.
+        schema:
+          type: integer
+          minimum: 0
+        example: 25
+      responses:
+        '200':
+          description: The purged candidates on this page. When nothing matches, or paging.start is past the last
+            result, values is an empty array.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurgedExportedCandidatesResponse'
+              examples:
+                populated:
+                  summary: One matching candidate
+                  value:
+                    paging:
+                      start: 0
+                      count: 1
+                      total: 0
+                      cacheKey: ''
+                    values:
+                    - candidate: urn:li:person:{person_id}
+                empty:
+                  summary: No matching candidates
+                  value:
+                    paging:
+                      start: 0
+                      count: 0
+                      total: 0
+                      cacheKey: ''
+                    values: []
+        '400':
+          description: Invalid request. A missing time bound; an unsupported exportType value; flat start or count
+            parameters; or a missing LinkedIn-Version header. Some other malformed values
+            return 400, and some return 500.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                missingTimeBound:
+                  summary: timeRange.start or timeRange.end missing
+                  value:
+                    message: timeRange must have both start and end set
+                    status: 400
+                unsupportedValue:
+                  summary: Unsupported exportType or flat paging parameter
+                  value:
+                    message: Bad Request
+                    status: 400
+                missingVersion:
+                  summary: LinkedIn-Version missing
+                  value:
+                    status: 400
+                    code: VERSION_MISSING
+                    message: A version must be present. Please specify a version by adding the LinkedIn-Version header.
+        '401':
+          description: The OAuth access token is missing or invalid.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                emptyToken:
+                  summary: Access token missing
+                  value:
+                    status: 401
+                    serviceErrorCode: 65604
+                    code: EMPTY_ACCESS_TOKEN
+                    message: Empty oauth2 access token
+                invalidToken:
+                  summary: Access token invalid
+                  value:
+                    status: 401
+                    serviceErrorCode: 65600
+                    code: INVALID_ACCESS_TOKEN
+                    message: Invalid access token
+        '500':
+          description: LinkedIn couldn't process the request. Some malformed parameter values also return this status.
+            The message varies.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://www.linkedin.com/oauth/v2/accessToken
+          scopes: {}
+  schemas:
+    PurgedExportedCandidatesResponse:
+      type: object
+      description: The purged candidates on this page and the paging metadata.
+      properties:
+        paging:
+          $ref: '#/components/schemas/Paging'
+        values:
+          type: array
+          description: The purged candidates on this page. An empty array when nothing matches.
+          items:
+            $ref: '#/components/schemas/PurgedExportedCandidate'
+      required:
+      - paging
+    PurgedExportedCandidate:
+      type: object
+      description: A candidate exported by your application whose LinkedIn account has been purged.
+      properties:
+        candidate:
+          type: string
+          description: The candidate's Person URN, scoped to your application.
+          example: urn:li:person:{person_id}
+      required:
+      - candidate
+    Paging:
+      type: object
+      description: Offset paging metadata.
+      properties:
+        start:
+          type: integer
+          description: The offset of the first result on this page.
+        count:
+          type: integer
+          description: The number of values returned on this page.
+        total:
+          type: integer
+          description: Returned as 0, even when the page contains candidates. Don't use it to count results.
+        cacheKey:
+          type: string
+          description: Returned as an empty string. Ignore it.
+    ErrorResponse:
+      type: object
+      description: The error response body.
+      properties:
+        status:
+          type: integer
+          description: The HTTP status code.
+        code:
+          type: string
+          description: The error code, when provided.
+        serviceErrorCode:
+          type: integer
+          description: The service error code, when provided.
+        message:
+          type: string
+          description: The error message.
