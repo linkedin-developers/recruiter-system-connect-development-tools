@@ -1,0 +1,359 @@
+openapi: 3.0.3
+info:
+  title: LinkedIn Talent Solutions APIs
+  version: '202611'
+servers:
+- url: https://api.linkedin.com
+security:
+- oauth2: []
+tags:
+- name: applicationNotes
+  description: Create, update, and delete job application notes from your applicant tracking system (ATS) for Recruiter System Connect (RSC) integrations.
+paths:
+  /rest/applicationNotes:batchDelete:
+    post:
+      operationId: batchDeleteApplicationNotes
+      summary: Delete application notes, up to 100 entries per batch.
+      tags:
+      - applicationNotes
+      description: |-
+        Delete application notes by compound key. Available to applications configured for RSC.
+
+        - Each key is one entry. LinkedIn returns a result for each entry. Results can be in a different order from the request; match them by key.
+        - Deleting a note that doesn't exist returns success. Deleting a job application also deletes its notes.
+        - If you omit `keys` or send `null` or an empty array, LinkedIn returns `200 OK` with `{"responses":[]}`. `null` items are ignored and get no result. A batch with more than 100 entries fails with `400 Bad Request`.
+        - Batches aren't atomic. If a request times out, resend the same keys, unless you've since re-created the same note.
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchDeleteApplicationNotesRequest'
+            examples:
+              example:
+                summary: Delete one application note.
+                value:
+                  keys:
+                  - externalApplicationId: application-123
+                    integrationContext: urn:li:organization:1234
+                    externalNoteId: note-456
+      responses:
+        '200':
+          description: The entry results. A `200 OK` response can include entry errors, so check every result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchDeleteApplicationNotesResponse'
+              examples:
+                example:
+                  $ref: '#/components/examples/SuccessResponse'
+                empty:
+                  $ref: '#/components/examples/EmptyResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /rest/applicationNotes:batchUpdate:
+    post:
+      operationId: batchUpdateApplicationNotes
+      summary: Create or update application notes, up to 100 entries per batch.
+      tags:
+      - applicationNotes
+      description: |-
+        Create or update application notes. Available to applications configured for RSC.
+
+        - Each envelope pairs a `key` with a `value` and is one entry. Provide identifiers only in the key.
+        - LinkedIn returns a result for each entry. Results can be in a different order from the request; match them by key.
+        - The action is idempotent by key. The stored note matches the last value you send. If you send the same key more than once in a batch, LinkedIn returns one success result for that key and stores the last valid value.
+        - If you omit `envelopes` or send `null` or an empty array, LinkedIn returns `200 OK` with `{"responses":[]}`. `null` items are ignored and get no result. A batch with more than 100 entries fails with `400 Bad Request`.
+        - LinkedIn processes a batch in groups, one for each `externalApplicationId`. Batches aren't atomic. If a `400` error is caused by one application's notes, LinkedIn still saves the valid notes for other applications in the same request. Correct the request and resend the whole batch, but don't resend an entry if you've since sent a later change for that note or re-created a note you deleted.
+      parameters:
+      - $ref: '#/components/parameters/LinkedInVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchUpdateApplicationNotesRequest'
+            examples:
+              example:
+                summary: Create or update one application note.
+                value:
+                  envelopes:
+                  - key:
+                      externalApplicationId: application-123
+                      integrationContext: urn:li:organization:1234
+                      externalNoteId: note-456
+                    value:
+                      note: Interview scheduled for next week.
+                      author:
+                        firstName: Jane
+                        lastName: Doe
+                      externalCreatedAt: '1792454400000'
+                      externalLastModifiedAt: '1792454400000'
+      responses:
+        '200':
+          description: The entry results. A `200 OK` response can include entry errors, so check every result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchUpdateApplicationNotesResponse'
+              examples:
+                example:
+                  $ref: '#/components/examples/SuccessResponse'
+                mixed:
+                  summary: The first entry succeeds, and the second entry omits externalCreatedAt.
+                  value:
+                    responses:
+                    - key:
+                        externalApplicationId: application-123
+                        integrationContext: urn:li:organization:1234
+                        externalNoteId: note-456
+                      success: {}
+                    - key:
+                        externalApplicationId: application-123
+                        integrationContext: urn:li:organization:1234
+                        externalNoteId: note-789
+                      error:
+                        code: 3
+                        message: 'Entry at index 1 (externalApplicationId="application-123", externalNoteId="note-789"): externalCreatedAt is required'
+                empty:
+                  $ref: '#/components/examples/EmptyResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://www.linkedin.com/oauth/v2/accessToken
+          scopes: {}
+  parameters:
+    LinkedInVersion:
+      name: LinkedIn-Version
+      in: header
+      required: true
+      description: The requested API version.
+      schema:
+        type: string
+        example: '202611'
+  examples:
+    SuccessResponse:
+      summary: One successful entry.
+      value:
+        responses:
+        - key:
+            externalApplicationId: application-123
+            integrationContext: urn:li:organization:1234
+            externalNoteId: note-456
+          success: {}
+    EmptyResponse:
+      summary: A request with no entries.
+      value:
+        responses: []
+  responses:
+    BadRequest:
+      description: |-
+        The request is invalid. Read `message` to identify the condition:
+
+        - `A version must be present. Please specify a version by adding the LinkedIn-Version header.`: The `LinkedIn-Version` header is missing.
+        - `Request body could not be converted to data map`: The request body is `null`.
+        - `Batch size {n} exceeds maximum of 100`: The batch has more than 100 entries.
+        - `Unable to create urn from string:`: `key` or `integrationContext` is missing or `null`.
+        - `Entry at index {n} (externalApplicationId="{id}", externalNoteId="{id}"): Unsupported integration context URN format: {value}`: `integrationContext` is empty or doesn't start with `urn:li:organization:`.
+        - `Key atsJobApplicationId value should not be empty.`: `externalApplicationId` is missing, `null`, or empty.
+        - `Note Id cannot be empty.`: `externalNoteId` is missing, `null`, or empty.
+        - `Bad Request`: A timestamp is negative, fractional, non-numeric, or greater than `18446744073709551615`.
+        - Begins with `Error: note is a required field.`: `note` is missing or `null`.
+        - Begins with `Error: The author's firstName is a required field.`: `author` is provided without `firstName`.
+
+        Correct the request, then resend the whole batch. Don't resend an entry if you've since sent a later change for that note or re-created a note you deleted.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            batchSize:
+              summary: The batch has more than 100 entries.
+              value:
+                message: Batch size 101 exceeds maximum of 100
+                status: 400
+            missingVersion:
+              summary: The LinkedIn-Version header is missing.
+              value:
+                status: 400
+                code: VERSION_MISSING
+                message: A version must be present. Please specify a version by adding the LinkedIn-Version header.
+    Unauthorized:
+      description: The access token is missing (`Empty oauth2 access token`) or invalid (`Invalid access token`). Get a new token before retrying.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            invalidToken:
+              summary: The access token is invalid.
+              value:
+                status: 401
+                message: Invalid access token
+  schemas:
+    ApplicationNoteKey:
+      type: object
+      description: The compound key that identifies an application note. LinkedIn derives the data provider from your access token. In a batch result for an entry error, the key is echoed as you sent it. Don't send the same key more than once in a batch.
+      properties:
+        externalApplicationId:
+          type: string
+          description: The identifier of the job application in your ATS.
+        integrationContext:
+          type: string
+          description: The customer organization URN, for example `urn:li:organization:1234`.
+        externalNoteId:
+          type: string
+          description: The identifier of the note in your ATS.
+    ApplicationNoteRequestKey:
+      allOf:
+      - $ref: '#/components/schemas/ApplicationNoteKey'
+      - type: object
+        required: [externalApplicationId, integrationContext, externalNoteId]
+        properties:
+          externalApplicationId:
+            type: string
+            minLength: 1
+            maxLength: 50
+            description: The nonempty identifier of the job application in your ATS. If an identifier is longer than 50 characters, LinkedIn returns success and doesn't store the note.
+          integrationContext:
+            type: string
+            description: The customer organization URN.
+          externalNoteId:
+            type: string
+            minLength: 1
+            maxLength: 50
+            description: The nonempty identifier of the note in your ATS. If an identifier is longer than 50 characters, LinkedIn returns success and doesn't store the note.
+    Timestamp:
+      type: string
+      pattern: '^[0-9]+$'
+      description: Milliseconds since the Unix epoch, sent as a string of digits. Use a positive integer no greater than `9223372036854775807`. A value of `0`, or a value from `9223372036854775808` through `18446744073709551615`, returns success and LinkedIn doesn't store the note.
+      example: '1792454400000'
+    Actor:
+      type: object
+      description: The person who wrote the note.
+      properties:
+        firstName:
+          type: string
+          description: The author's first name.
+        lastName:
+          type: string
+          description: The author's last name.
+      required: [firstName]
+    ApplicationNote:
+      type: object
+      description: The note text, author, and timestamps. Provide `externalApplicationId`, `integrationContext`, and `externalNoteId` only in the key.
+      properties:
+        note:
+          type: string
+          description: The note text. Unicode text is supported. Send `""` to clear the saved text.
+        author:
+          $ref: '#/components/schemas/Actor'
+        externalCreatedAt:
+          allOf:
+          - $ref: '#/components/schemas/Timestamp'
+          description: The time the note was created in your ATS.
+        externalLastModifiedAt:
+          allOf:
+          - $ref: '#/components/schemas/Timestamp'
+          description: The time the note was last modified in your ATS.
+      required: [note, externalCreatedAt, externalLastModifiedAt]
+    Envelope:
+      type: object
+      description: One create or update entry.
+      properties:
+        key:
+          $ref: '#/components/schemas/ApplicationNoteRequestKey'
+        value:
+          $ref: '#/components/schemas/ApplicationNote'
+      required: [key, value]
+    BatchUpdateApplicationNotesRequest:
+      type: object
+      properties:
+        envelopes:
+          type: array
+          maxItems: 100
+          nullable: true
+          description: The entries to create or update. Provide up to 100 entries.
+          items:
+            $ref: '#/components/schemas/Envelope'
+    BatchDeleteApplicationNotesRequest:
+      type: object
+      properties:
+        keys:
+          type: array
+          maxItems: 100
+          nullable: true
+          description: The keys to delete. Provide up to 100 keys.
+          items:
+            $ref: '#/components/schemas/ApplicationNoteRequestKey'
+    EntryResult:
+      type: object
+      description: The result for one entry. Contains `key` and exactly one of `success` or `error`.
+      properties:
+        key:
+          $ref: '#/components/schemas/ApplicationNoteKey'
+        success:
+          type: object
+          description: An empty object when the entry succeeds.
+        error:
+          $ref: '#/components/schemas/EntryError'
+      required: [key]
+      oneOf:
+      - required: [success]
+      - required: [error]
+    EntryError:
+      type: object
+      description: The error for one entry. LinkedIn still processes the other entries in the batch. Correct the entry and resend only that entry.
+      properties:
+        code:
+          type: integer
+          format: int32
+          description: The entry error code. `3` means the entry failed validation.
+        message:
+          type: string
+          description: The error message. Don't depend on its exact wording.
+      required: [code, message]
+    BatchUpdateApplicationNotesResponse:
+      type: object
+      properties:
+        responses:
+          type: array
+          description: The entry results. Empty when the request has no entries.
+          items:
+            $ref: '#/components/schemas/EntryResult'
+      required: [responses]
+    BatchDeleteApplicationNotesResponse:
+      type: object
+      properties:
+        responses:
+          type: array
+          description: The entry results. Empty when the request has no entries.
+          items:
+            $ref: '#/components/schemas/EntryResult'
+      required: [responses]
+    ErrorResponse:
+      type: object
+      description: The error body for a whole-request failure.
+      properties:
+        status:
+          type: integer
+          format: int32
+          description: The HTTP status code.
+        code:
+          type: string
+          description: A symbolic error code, present for some errors.
+        message:
+          type: string
+          description: The error message.
+      required: [status, message]
