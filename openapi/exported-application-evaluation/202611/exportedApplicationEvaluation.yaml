@@ -19,7 +19,7 @@ paths:
       description: |-
         Retrieve one evaluation using key in the URL path. The 200 response contains the evaluation in value.
 
-        Use a client-credentials access token for the application that received the notification. The identifier expires after 24 hours. Repeat reads are allowed until expiry. Send only Authorization and LinkedIn-Version: 202611; neither request needs Content-Type or X-Restli-Protocol-Version.
+        Use a client-credentials access token for the application that received the notification. The identifier expires after 24 hours. Repeat reads are allowed until expiry. Send only Authorization and LinkedIn-Version: 202611.
 
         The examples show gateway and API error bodies. Both use the integer HTTP status. Gateway errors also include x-restli-gateway-error: true. Error responses use Content-Type: application/json and do not include grpc-status or grpc-message headers. In rare cases, an error can have a different body. Act on HTTP status; do not parse message text.
       parameters:
@@ -121,7 +121,7 @@ paths:
       description: |-
         Retrieve exactly one evaluation using requestId. Do not send paging parameters; they have no effect, and a bare start or count can be rejected with 400. The 200 response contains one evaluation in values. Paging always returns start 0, count 1, total 1, and an empty cacheKey.
 
-        Use a client-credentials access token for the application that received the notification. The identifier expires after 24 hours. Repeat reads are allowed until expiry. Send only Authorization and LinkedIn-Version: 202611; neither request needs Content-Type or X-Restli-Protocol-Version.
+        Use a client-credentials access token for the application that received the notification. The identifier expires after 24 hours. Repeat reads are allowed until expiry. Send only Authorization and LinkedIn-Version: 202611.
 
         The examples show gateway and API error bodies. Both use the integer HTTP status. Gateway errors also include x-restli-gateway-error: true. Error responses use Content-Type: application/json and do not include grpc-status or grpc-message headers. In rare cases, an error can have a different body. Act on HTTP status; do not parse message text.
       parameters:
